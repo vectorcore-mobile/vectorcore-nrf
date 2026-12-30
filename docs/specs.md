@@ -22,7 +22,8 @@ The 3GPP documents cite RFC 7230-7235, 7540 and 7807. RFC 9110-9113 and 9457 rep
 
 ## Clauses read
 
-**This is what was read, not what is implemented.** Nothing is implemented yet.
+**This is what was read, not what is implemented.** Implemented so far: HTTP/2 only (29.500 §5.2.1) and
+the general errors 400 `INVALID_API`, 404, 405, 413 and 501 (29.500 §5.2.7.2).
 
 - **TS 29.510:** §5.1, §5.2.1, §5.2.2.1 to §5.2.2.5.2, §5.2.2.5.6, §5.2.2.6 to §5.2.2.9, §5.3.1 to
   §5.3.2.2.3; §6.1.1 to §6.1.3.5, §6.1.5, §6.1.6.2.2, .3, .5, .7 to .12, .16, .17, .19, .20, .25,
@@ -36,9 +37,17 @@ The 3GPP documents cite RFC 7230-7235, 7540 and 7807. RFC 9110-9113 and 9457 rep
 - **TS 33.501:** §13.3.0, §13.3.1
 - **RFC 6902:** §4.3, §5
 
-Not read yet: TS 23.501 §6.3 and TS 23.003 (before discovery is written); TS 29.510 §5.4 and §6.3,
-the rest of TS 33.501 §13 and RFC 7515, 7519 and 6749 (phase 2); the other conditions of a
-subscription (§6.1.6.2.54, .55, .60, .64, .67, .69, .70, .83, .100, .101) and the RFCs in full.
+Read for step 2 and before subscriptions and discovery (long paragraphs in part):
+
+- **TS 29.510:** §6.1.6.2.44, .54, .55, .60, .64, .67 to .70, .83, .100, .101; more of §6.2.9
+- **TS 29.500:** §5.2.1, §5.2.6, §5.3, §6.10.8.1
+- **TS 29.571:** §5.4.4.3
+- **TS 23.501:** §6.3.1, §6.3.1.0, §6.3.2, §6.3.4, §6.3.5, §6.3.7.1, §6.3.8, §6.3.9; §6.2.6.2 on ranges and groups
+- **TS 23.003:** §2.2A, §2.10.1, §9.1, §9.1.1, §9.1.2, §19.4.2.3, §28.4.2, §28.12, §28.13
+- **RFC 9113:** §3.3, §3.4
+
+Not read yet: TS 29.510 §5.4 and §6.3, the rest of TS 33.501 §13 and RFC 7515, 7519 and 6749
+(phase 2); the RFCs in full.
 
 ## Rules to build
 
@@ -54,6 +63,8 @@ subscription (§6.1.6.2.54, .55, .60, .64, .67, .69, .70, .83, .100, .101) and t
 | Errors are `application/problem+json` | 29.501 §4.8.2 |
 | Objects in a query are JSON; arrays of simple types are separated by commas that are not percent-encoded | 29.501 §5.3.13 |
 | Curly brackets in a query may arrive without percent-encoding | 29.500 §5.2.10.2 |
+| An error answer should have a `Server` header with the NF type and our instance ID. Not built yet | 29.500 §6.10.8.1 |
+| As a client (notifications): be able to test a connection with PING, at an interval that can be set and is 60 s or more | 29.500 §5.2.6 |
 
 ### Management
 
@@ -88,6 +99,8 @@ subscription (§6.1.6.2.54, .55, .60, .64, .67, .69, .70, .83, .100, .101) and t
 | An NF that starts or stops matching, or being allowed: `NF_PROFILE_CHANGED` with `conditionEvent` `NF_ADDED` (with the full profile) or `NF_REMOVED` | §6.1.6.2.17 NOTE 3 |
 | `allowedPlmns`, `allowedSnpns`, `allowedNfTypes`, `allowedNfDomains` and `allowedNssais` are never sent | §6.1.6.2.2, §6.1.6.2.3 |
 | `interPlmnFqdn` only to subscribers with the Inter-Plmn-Fqdn feature | §6.1.9 |
+| `NfServiceSetCond` with `nfSetId`: all equivalent service instances in that NF set. `ScpDomainCond` without `nfTypeList`: every NF, SCP and SEPP of those domains | §6.1.6.2.55, §6.1.6.2.67 |
+| `conditionType` tells the newer conditions apart (`UPF_COND`, `NWDAF_COND`, `NEF_COND`, `DCCF_COND`, `SERVICE_NAME_LIST_COND`, `NF_GROUP_LIST_COND`) | §6.1.6.2.60, .69, .70, .83, .100, .101 |
 | `subscriptionContext` is included | §6.1.6.2.17 |
 | `monitoredAttributes` or `unmonitoredAttributes`, not both; an array index stands for all elements | §6.1.6.2.43, §6.1.6.2.16 NOTE 5 |
 | Notifications about `load` may be limited by a threshold | §6.1.6.2.16 NOTE 3 |
@@ -110,6 +123,9 @@ subscription (§6.1.6.2.54, .55, .60, .64, .67, .69, .70, .83, .100, .101) and t
 | UDM, AUSF, PCF without `groupId` and ranges: any SUPI. No `routingIndicators` (UDM, AUSF): any | §6.1.6.2.7, .8, .20 |
 | `groupId` without ranges: the NRF must find out which SUPIs these are | same, NOTE 1 |
 | The `allowed...` lists of a service prevail over those of the NF. The PLMNs of the profile are always allowed | §6.1.6.2.3 NOTE 5 and `allowedPlmns` |
+| DNNs and NF (service) set IDs are compared without regard to case | 23.003 §9.1, §28.12, §28.13 |
+| SD `FFFFFF` means "no SD" | 23.003 §28.4.2 |
+| For a group ID, the NRF uses its own mapping or asks the UDR (`Nudr_GroupIDmap_Query`) | 23.501 §6.3.1 |
 | Not allowed to discover the NF type: 403 | §5.3.2.2.2 |
 | No match: 200 with an empty `nfInstances`; `noProfileMatchInfo` may say why | §5.3.2.2.2, §6.2.6.2.2 |
 | `validityPeriod` and `Cache-Control: max-age` are the same; `ETag` and `If-None-Match` | §6.2.2.2 |
