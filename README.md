@@ -26,7 +26,7 @@ code and listed here:
 | NF management (`nnrf-nfm`): register, replace, update, heartbeat, deregister, list, get | Built; tried with the AUSF, UDM and NSSF of Open5GS |
 | Subscriptions and notifications, kept over a restart | Built; tried with the same NFs |
 | NF discovery (`nnrf-disc`) | Built; tried with the AUSF and UDM of Open5GS |
-| Read-only management API, with an explanation of why an NF was or was not discovered; Prometheus metrics | Planned, phase 1 |
+| Read-only management API, with an explanation of why an NF was or was not discovered; Prometheus metrics | Built |
 | OAuth2 access tokens (`nnrf-oauth2`) | Planned, phase 2 |
 | TLS with client certificates; more discovery parameters | Planned, phase 3 |
 | Read-only status page | Optional, last |
@@ -66,14 +66,30 @@ The NFs use `sbi.listen` with HTTP/2 without TLS (prior knowledge). The manageme
 | Path | What |
 |---|---|
 | `/api/v1/health` | 200 while the program runs |
-| `/api/v1/status` | Version, start time, requests and connections |
+| `/api/v1/status` | Version, start time, and counters of requests, NFs, discoveries and notifications |
+| `/api/v1/instances` | The NFs with status, last heartbeat and time left; `type`, `status`, `offset`, `limit` |
+| `/api/v1/instances/{id}` | One NF with its whole profile |
+| `/api/v1/subscriptions` | Who wants to be told what, what is waiting, the last delivery, and if the Open5GS fallback is in use; `offset`, `limit` |
+| `/api/v1/discovery/explain` | Takes the query of a discovery and tells for each NF why it is in the answer or not |
+| `/api/v1/events` | What happened to NFs lately |
+| `/api/v1/logs` | The last log records |
 | `/api/v1/openapi.json` | Description of the management API |
 | `/metrics` | Prometheus metrics |
+
+Why does the AMF not find an SMF? Ask as the AMF would, and look at `reason`:
+
+```sh
+curl 'http://127.0.0.1:8080/api/v1/discovery/explain?target-nf-type=SMF&requester-nf-type=AMF&service-names=nsmf-pdusession&dnn=internet'
+```
+
+`reason` is the first query parameter or profile attribute that did not fit, such as `dnn`, `nfStatus` or
+`allowedNfTypes`. There can be more.
 
 ## Security
 
 Until TLS with client certificates is built, an NF's identity is only what it claims: anyone who
-can reach the NRF can register, change or remove an NF. The management API has no login.
+can reach the NRF can register, change or remove an NF. The management API has no login,
+and shows all profiles and subscriptions and the logs.
 Keep both on trusted networks.
 
 An NF that subscribes chooses the address the NRF sends to. The NRF takes only `http` and `https`

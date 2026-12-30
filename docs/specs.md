@@ -56,6 +56,8 @@ Read for step 7 (discovery):
 - **TS 29.500:** §5.2.9, §5.2.10.1, .2, §6.6.2. **TS 29.501:** §5.3.13. **TS 29.571:** §5.2.4.6, §5.4.5.1
 - **TS 23.003:** §2.2A, §2.2B, §9.1, §9.1.1, §9.1.2, §9A. **TS 23.501:** §6.2.6.2, §6.3.1.0
 
+Read for step 8 (management API, which 3GPP does not define): TS 29.510 §6.1.6.3.3, the types of NF.
+
 Not read yet: TS 29.510 §5.4 and §6.3, the rest of TS 33.501 §13 and RFC 7515, 7519 and 6749
 (phase 2); the RFCs in full.
 
