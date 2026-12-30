@@ -19,6 +19,7 @@ code and listed here.
 | Part | State |
 |---|---|
 | HTTP/2 server with limits and timeouts, config file, health, status and metrics | Built |
+| Reading, checking and patching NF profiles | Built and unit tested; no service uses it yet |
 | NF management (`nnrf-nfm`): register, replace, update, heartbeat, deregister, list, get | Planned, phase 1 |
 | Subscriptions and notifications | Planned, phase 1 |
 | NF discovery (`nnrf-disc`) | Planned, phase 1 |

@@ -3,6 +3,7 @@ package sbi
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 )
 
 // Problem is the body of an error answer: ProblemDetails (TS 29.571 §5.2.4.1).
@@ -14,7 +15,17 @@ type Problem struct {
 	InvalidParams []InvalidParam `json:"invalidParams,omitempty"`
 }
 
-// InvalidParam names one wrong attribute, header or query parameter.
+// Error makes a *Problem an error, for functions whose errors are answers.
+func (p *Problem) Error() string {
+	s := strings.TrimSpace(http.StatusText(p.Status) + " " + p.Cause + ": " + p.Detail)
+	for _, i := range p.InvalidParams {
+		s += "; " + i.Param + " " + i.Reason
+	}
+	return s
+}
+
+// InvalidParam names one wrong attribute, header or query parameter. For an
+// attribute, Param is a JSON Pointer (TS 29.571 §5.2.4.6).
 type InvalidParam struct {
 	Param  string `json:"param"`
 	Reason string `json:"reason,omitempty"`

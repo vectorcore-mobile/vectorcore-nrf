@@ -23,7 +23,8 @@ The 3GPP documents cite RFC 7230-7235, 7540 and 7807. RFC 9110-9113 and 9457 rep
 ## Clauses read
 
 **This is what was read, not what is implemented.** Implemented so far: HTTP/2 only (29.500 §5.2.1) and
-the general errors 400 `INVALID_API`, 404, 405, 413 and 501 (29.500 §5.2.7.2).
+the general errors 400 `INVALID_API`, 404, 405, 413 and 501 (29.500 §5.2.7.2). Built but not yet
+reachable from the network: reading, checking and patching an NF profile (`internal/profile`).
 
 - **TS 29.510:** §5.1, §5.2.1, §5.2.2.1 to §5.2.2.5.2, §5.2.2.5.6, §5.2.2.6 to §5.2.2.9, §5.3.1 to
   §5.3.2.2.3; §6.1.1 to §6.1.3.5, §6.1.5, §6.1.6.2.2, .3, .5, .7 to .12, .16, .17, .19, .20, .25,
@@ -39,12 +40,13 @@ the general errors 400 `INVALID_API`, 404, 405, 413 and 501 (29.500 §5.2.7.2).
 
 Read for step 2 and before subscriptions and discovery (long paragraphs in part):
 
-- **TS 29.510:** §6.1.6.2.44, .54, .55, .60, .64, .67 to .70, .83, .100, .101; more of §6.2.9
-- **TS 29.500:** §5.2.1, §5.2.6, §5.3, §6.10.8.2
-- **TS 29.571:** §5.4.4.3
+- **TS 29.510:** §6.1.6.2.2 to .12 again in full, .59, .65, .71, .99, .102, §6.1.3.3.3.2, .3, Annex B; §6.1.6.2.44, .54, .55, .60, .64, .67 to .70, .83, .100, .101; more of §6.2.9
+- **TS 29.500:** §6.6.3; §5.2.1, §5.2.6, §5.3, §6.10.8.2
+- **TS 29.571:** §5.2.2, §5.2.4.3, §5.2.4.6, §5.3.2, §5.3.4.1, §5.4.2, §5.4.4.3, §5.4.4.66
 - **TS 23.501:** §6.3.1, §6.3.1.0, §6.3.2, §6.3.4, §6.3.5, §6.3.7.1, §6.3.8, §6.3.9; §6.2.6.2 on ranges and groups
 - **TS 23.003:** §2.2A, §2.10.1, §9.1, §9.1.1, §9.1.2, §19.4.2.3, §28.4.2, §28.12, §28.13
 - **RFC 9113:** §3.3, §3.4
+- **RFC 6901:** §3 to §7. **RFC 6902:** §4, §5, appendix A
 
 Not read yet: TS 29.510 §5.4 and §6.3, the rest of TS 33.501 §13 and RFC 7515, 7519 and 6749
 (phase 2); the RFCs in full.
@@ -129,6 +131,31 @@ Not read yet: TS 29.510 §5.4 and §6.3, the rest of TS 33.501 §13 and RFC 7515
 | Not allowed to discover the NF type: 403 | §5.3.2.2.2 |
 | No match: 200 with an empty `nfInstances`; `noProfileMatchInfo` may say why | §5.3.2.2.2, §6.2.6.2.2 |
 | `validityPeriod` and `Cache-Control: max-age` are the same; `ETag` and `If-None-Match` | §6.2.2.2 |
+
+## How NF profiles are checked
+
+TS 29.500 §5.2.7.2 says a value that does not fit the schema "should" be refused, also in an optional
+attribute. We refuse it with 400, the cause of table 5.2.7.2-1 and the place as a JSON Pointer.
+
+- **Checked:** the attributes we use for management and discovery: identity, status, addresses, PLMNs,
+  S-NSSAIs, `allowed...`, priority, capacity, load, times, sets, services, and `amfInfo`, `smfInfo`,
+  `udmInfo`, `udrInfo`, `ausfInfo` and `pcfInfo` with their lists (TS 29.510 §6.1.6.2.2 to .12, .19,
+  .20, .27 to .30, .44).
+- **Kept without a check:** every other attribute, known or not. A wrong value there reaches the NFs
+  that ask for the profile.
+- **Taken although the schema is narrower:** an FQDN without a dot, such as `amf`. A `nfStatus` or
+  `nfServiceStatus` we do not know, from a later release: such an NF is not discoverable.
+- **Not checked although the text has a rule:** that the S-NSSAIs of a service are a subset of those
+  of the profile, and that there is one NF set per PLMN.
+- `null` is not "absent": it is refused in the attributes we check.
+- Two members with the same name in one object: 400. Names are unique (29.500 §6.6.3), and there is "no
+  standard error handling for duplicates" (RFC 6902 appendix A.13).
+- A PATCH that does not fit, such as `replace` of an attribute that is not there: 409 (§5.2.2.3.1). A
+  PATCH after which the profile is wrong: 400. A PATCH of `nfInstanceId`: 403
+  `MODIFICATION_NOT_ALLOWED`.
+- Over one of our limits (size, services): 413, the closest status there is.
+- A service in both `nfServiceList` and `nfServices`: the one in `nfServiceList` counts, as
+  `nfServices` is deprecated.
 
 ## Choices where the text leaves room
 
