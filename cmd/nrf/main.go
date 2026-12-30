@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"vectorcore-nrf/internal/config"
+	"vectorcore-nrf/internal/disc"
 	"vectorcore-nrf/internal/mgmt"
 	"vectorcore-nrf/internal/nfm"
 	"vectorcore-nrf/internal/profile"
@@ -129,12 +130,15 @@ func run(ctx context.Context, path string, debug bool) error {
 		return err
 	}
 	defer manager.Close()
+	discovery := disc.New(disc.Config{All: func() []store.Instance { return instances.All() }, PLMNs: plmns,
+		Validity: seconds(cfg.Discovery.Validity), Log: log})
 	instances = store.New(store.Config{
 		Heartbeat: seconds(n.Heartbeat), MinHeartbeat: seconds(n.HeartbeatMin), MaxHeartbeat: seconds(n.HeartbeatMax),
 		Margin: time.Duration(n.HeartbeatMargin), RemoveAfter: time.Duration(n.SuspendedRemoval), PLMNs: plmns,
 		Profile: limits, MaxInstances: n.MaxInstances, MaxBytes: int(n.MaxAllProfiles),
 		OnEvent: func(e store.Event) {
 			manager.Event(e)
+			discovery.Event(e)
 			select {
 			case events <- e:
 			default: // only a line in the log is lost; the store must not wait for it
@@ -153,7 +157,8 @@ func run(ctx context.Context, path string, debug bool) error {
 	}()
 
 	bodies := &sbi.Bodies{Max: cfg.SBI.MaxBodyBytes, MaxTotal: cfg.SBI.MaxAllBodies}
-	router := sbi.NewRouter(nfm.API(nfm.Config{Store: instances, Subs: manager, Bodies: bodies, Profile: limits, APIRoot: cfg.SBI.APIRoot, Log: log}))
+	router := sbi.NewRouter(nfm.API(nfm.Config{Store: instances, Subs: manager, Bodies: bodies, Profile: limits, APIRoot: cfg.SBI.APIRoot, Log: log}),
+		discovery.API())
 	sbiServer, err := sbi.Start(cfg.SBI.Listen, "NRF-"+manager.InstanceID(), router, sbi.Limits{
 		MaxConnections: cfg.SBI.MaxConnections, MaxStreams: cfg.SBI.MaxStreams,
 		MaxHeaderBytes: cfg.SBI.MaxHeaderBytes, MaxBodyBytes: cfg.SBI.MaxBodyBytes,

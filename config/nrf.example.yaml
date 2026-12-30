@@ -45,6 +45,10 @@ nf_management:
   max_patch_operations: 100 # in one PATCH, 1-1000
   max_json_depth: 32       # objects and arrays inside each other, 10-100
 
+# The NFs that look for others.
+discovery:
+  validity: 30s            # how long an NF may use an answer, in whole seconds. Our choice
+
 # The NFs that want to be told about others. The NRF sends to the URI an NF gave it.
 subscriptions:
   validity: 1h             # what an NF gets, and the most it can ask for; from 1m

@@ -91,9 +91,6 @@ func noQuery(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-// header returns a list header that may come in several lines (RFC 9110 §5.3).
-func header(r *http.Request, name string) string { return strings.Join(r.Header.Values(name), ",") }
-
 // put registers an NF instance (§5.2.2.2.2) or replaces its profile
 // (§5.2.2.3.1).
 //
@@ -118,7 +115,7 @@ func (s service) put(w http.ResponseWriter, r *http.Request) {
 			Detail: "the ID in the profile is not the one in the URI", InvalidParams: []sbi.InvalidParam{{Param: "/nfInstanceId"}}})
 		return
 	}
-	i, created, err := s.Store.Put(p, header(r, "If-Match"))
+	i, created, err := s.Store.Put(p, sbi.ListHeader(r, "If-Match"))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -141,7 +138,7 @@ func (s service) patch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	i, _, err := s.Store.Patch(r.PathValue("nfInstanceID"), header(r, "If-Match"), body)
+	i, _, err := s.Store.Patch(r.PathValue("nfInstanceID"), sbi.ListHeader(r, "If-Match"), body)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -184,7 +181,7 @@ func (s service) remove(w http.ResponseWriter, r *http.Request) {
 	if !noQuery(w, r) {
 		return
 	}
-	if err := s.Store.Remove(r.PathValue("nfInstanceID"), header(r, "If-Match")); err != nil {
+	if err := s.Store.Remove(r.PathValue("nfInstanceID"), sbi.ListHeader(r, "If-Match")); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -262,17 +259,14 @@ func (q *query) serviceMap(name string) bool {
 	return n&featureServiceMap != 0
 }
 
-// unchanged answers 304 if If-None-Match has the tag, by the weak comparison of
-// RFC 9110 §13.1.2.
+// unchanged answers 304 if the requester has the current version.
 func unchanged(w http.ResponseWriter, r *http.Request, etag string) bool {
-	for t := range strings.SplitSeq(header(r, "If-None-Match"), ",") {
-		if t = strings.TrimSpace(t); t == "*" || strings.TrimPrefix(t, "W/") == etag {
-			w.Header().Set("ETag", etag)
-			w.WriteHeader(http.StatusNotModified)
-			return true
-		}
+	if !sbi.NoneMatch(r, etag) {
+		return false
 	}
-	return false
+	w.Header().Set("ETag", etag)
+	w.WriteHeader(http.StatusNotModified)
+	return true
 }
 
 // get returns one profile (§5.2.2.9.1, §6.1.3.3.3.1).

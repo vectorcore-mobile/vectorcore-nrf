@@ -38,6 +38,7 @@ type Config struct {
 	ShutdownTimeout Duration      `yaml:"shutdown_timeout"`
 	SBI             SBI           `yaml:"sbi"`
 	NFManagement    NFManagement  `yaml:"nf_management"`
+	Discovery       Discovery     `yaml:"discovery"`
 	Subscriptions   Subscriptions `yaml:"subscriptions"`
 	Management      Management    `yaml:"management"`
 }
@@ -75,6 +76,11 @@ type NFManagement struct {
 	MaxServices        int      `yaml:"max_services"`
 	MaxPatchOperations int      `yaml:"max_patch_operations"`
 	MaxJSONDepth       int      `yaml:"max_json_depth"`
+}
+
+// Discovery is the "discovery" section.
+type Discovery struct {
+	Validity Duration `yaml:"validity"`
 }
 
 // Subscriptions is the "subscriptions" section.
@@ -239,6 +245,12 @@ func (c *Config) validate() error {
 	number("nf_management.max_patch_operations", int64(n.MaxPatchOperations), 1, 1000)
 	number("nf_management.max_json_depth", int64(n.MaxJSONDepth), 10, 100)
 
+	// In whole seconds, and never 0: an Open5GS NF then stops (assert in
+	// ogs_nnrf_disc_handle_nf_discover_search_result, lib/sbi/nnrf-handler.c, 157f611).
+	timeout("discovery.validity", c.Discovery.Validity)
+	if c.Discovery.Validity%Duration(time.Second) != 0 {
+		add("discovery.validity must be whole seconds")
+	}
 	s := c.Subscriptions
 	timeout("subscriptions.validity", s.Validity)
 	if s.Validity > 0 && s.Validity < Duration(time.Minute) {

@@ -72,6 +72,8 @@ func TestRefused(t *testing.T) {
 		{"heartbeat over its limit", "heartbeat: 10s", "heartbeat: 301s", "nf_management.heartbeat "},
 		{"instance ID of version 1", `nf_instance_id: ""`, "nf_instance_id: 4947a69a-f61b-1bc1-b9da-47c9c5d14b64", "nf_instance_id"},
 		{"PING too often", "ping_interval: 60s", "ping_interval: 59s", "subscriptions.ping_interval"},
+		{"discovery without validity", "validity: 30s", "validity: 0s", "discovery.validity"},
+		{"half a second", "validity: 30s", "validity: 1500ms", "discovery.validity"},
 		{"short validity", "validity: 1h", "validity: 59s", "subscriptions.validity"},
 		{"load change", "load_change: 10 ", "load_change: 0 ", "subscriptions.load_change"},
 		{"second document", "\nmanagement:", "\n---\nmanagement:", "one YAML document"},
