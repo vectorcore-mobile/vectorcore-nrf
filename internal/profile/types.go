@@ -380,11 +380,14 @@ type fields struct {
 	Locality            string
 	ServingScope        []string
 	SetIDs              []string
+	SCPDomains          []string
+	Onboarding          bool
 
 	// Each has the entries of xxxInfo and of xxxInfoList.
 	AMF                 []AMFInfo
 	SMF                 []SMFInfo
 	UDM, UDR, AUSF, PCF []UserInfo
+	Groups              []string // group IDs of an HSS or CHF
 
 	Services []Service
 }
@@ -422,12 +425,26 @@ func readFields(o object) (f fields) {
 	f.Locality = optional(o, "locality", text)
 	f.ServingScope = optional(o, "servingScope", list(text))
 	f.SetIDs = optional(o, "nfSetIdList", list(text))
+	f.SCPDomains = optional(o, "scpDomains", list(text))
+	f.Onboarding = optional(o, "onboardingCapability", boolean)
 	f.AMF = infos(o, "amfInfo", readAMFInfo)
 	f.SMF = infos(o, "smfInfo", readSMFInfo)
 	f.UDM = infos(o, "udmInfo", readUserInfo)
 	f.UDR = infos(o, "udrInfo", readUserInfo)
 	f.AUSF = infos(o, "ausfInfo", readUserInfo)
 	f.PCF = infos(o, "pcfInfo", readUserInfo)
+	for _, name := range []string{"hssInfo", "chfInfo"} {
+		for _, id := range infos(o, name, func(a at, v any) (id string) {
+			if o, ok := readObject(a, v); ok {
+				id = optional(o, "groupId", text)
+			}
+			return id
+		}) {
+			if id != "" {
+				f.Groups = append(f.Groups, id)
+			}
+		}
+	}
 	f.Services = readServices(o)
 
 	// NOTE 1: "At least one of the addressing parameters (fqdn, ipv4address or

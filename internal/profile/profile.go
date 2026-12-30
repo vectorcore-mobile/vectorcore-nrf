@@ -66,7 +66,7 @@ func build(v any, l Limits) (*Profile, error) {
 	if !ok {
 		return nil, malformed(errors.New("the NF profile must be an object"))
 	}
-	c := new(check)
+	c := &check{what: "the NF profile"}
 	o := object{at{c, "", true}, doc}
 	p := &Profile{doc: doc, WantsChanges: optional(o, "nfProfileChangesSupportInd", boolean)}
 	// §6.1.6.2.2: the first "shall be absent in the response", the second "in the

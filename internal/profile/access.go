@@ -1,0 +1,112 @@
+package profile
+
+import (
+	"slices"
+	"strings"
+)
+
+// Requester is the NF that asks about others: the req... attributes of a
+// subscription (TS 29.510 §6.1.6.2.16), or the requester-... parameters of a
+// discovery.
+type Requester struct {
+	NFType  string // "" is not known
+	FQDN    string
+	SNSSAIs []SNSSAI
+	PerPLMN []PLMNSNSSAIs
+	PLMNs   []PLMN // those of the NRF if it named none
+	SNPNs   []PLMN
+}
+
+// Allows tells if r may know of the NF, or of a service if s is not nil, by the
+// "allowed..." attributes. What r did not tell counts as not allowed if there is
+// a restriction on it (§6.1.6.2.16 NOTE 2).
+func (p *Profile) Allows(r *Requester, s *Service) bool {
+	a := p.Allowed
+	if s != nil {
+		// §6.1.6.2.3 NOTE 5: the list of the service prevails; without one that of the
+		// NF applies.
+		a.PLMNs = prevail(s.Allowed.PLMNs, a.PLMNs)
+		a.SNPNs = prevail(s.Allowed.SNPNs, a.SNPNs)
+		a.NFTypes = prevail(s.Allowed.NFTypes, a.NFTypes)
+		a.NFDomains = prevail(s.Allowed.NFDomains, a.NFDomains)
+		a.SNSSAIs = prevail(s.Allowed.SNSSAIs, a.SNSSAIs)
+	}
+	if a.NFTypes != nil && !slices.Contains(a.NFTypes, r.NFType) {
+		return false
+	}
+	if a.NFDomains != nil && (r.FQDN == "" || !slices.ContainsFunc(a.NFDomains, func(d Pattern) bool {
+		return d.Match(r.FQDN) || d.Match(strings.ToLower(r.FQDN))
+	})) {
+		return false
+	}
+	// §6.1.6.2.3, allowedPlmns: "the PLMN ID(s) registered in the NF Profile shall
+	// be considered to be allowed". allowedSnpns: without it "no SNPN, other than
+	// the SNPN(s) registered in the snpnList attribute".
+	plmn := (len(r.PLMNs) > 0 || len(r.SNPNs) == 0) && (a.PLMNs == nil || overlap(a.PLMNs, r.PLMNs) || overlap(p.PLMNs, r.PLMNs))
+	snpn := overlap(a.SNPNs, r.SNPNs) || overlap(p.SNPNs, r.SNPNs)
+	if !plmn && !snpn {
+		return false
+	}
+	return a.SNSSAIs == nil || slices.ContainsFunc(a.SNSSAIs, func(x SNSSAI) bool {
+		return slices.ContainsFunc(r.SNSSAIs, x.Overlaps) || slices.ContainsFunc(r.PerPLMN, func(q PLMNSNSSAIs) bool {
+			return (a.PLMNs == nil || slices.Contains(a.PLMNs, q.PLMN) || slices.Contains(p.PLMNs, q.PLMN)) &&
+				slices.ContainsFunc(q.SNSSAIs, x.Overlaps)
+		})
+	})
+}
+
+// VisibleTo tells if r may know of the NF: the NF as a whole, or one of its
+// services, allows it.
+func (p *Profile) VisibleTo(r *Requester) bool {
+	return p.Allows(r, nil) || slices.ContainsFunc(p.Services, func(s Service) bool { return p.Allows(r, &s) })
+}
+
+func prevail[T any](service, nf []T) []T {
+	if service != nil {
+		return service
+	}
+	return nf
+}
+
+func overlap[T comparable](a, b []T) bool {
+	return slices.ContainsFunc(a, func(x T) bool { return slices.Contains(b, x) })
+}
+
+// noSD is the SD that stands for "no SD" (TS 23.003 §28.4.2).
+const noSD = "ffffff"
+
+// Overlaps tells if two S-NSSAIs, which can be ranges, have one in common.
+func (s SNSSAI) Overlaps(t SNSSAI) bool {
+	return s.SST == t.SST && (s.covers(t) || t.covers(s))
+}
+
+func (s SNSSAI) covers(t SNSSAI) bool {
+	sd := func(x string) string {
+		if x == noSD {
+			return ""
+		}
+		return x
+	}
+	if sd(s.SD) == sd(t.SD) || s.WildcardSD {
+		return true
+	}
+	return slices.ContainsFunc(s.SDRanges, func(r SDRange) bool {
+		return t.SD != "" && r.Start <= t.SD && t.SD <= r.End ||
+			slices.ContainsFunc(t.SDRanges, func(q SDRange) bool { return r.Start <= q.End && q.Start <= r.End })
+	})
+}
+
+// supports tells if the NF serves the S-NSSAI. The lists for each PLMN override
+// sNssais, and without both "the NF can serve any S-NSSAI" (§6.1.6.2.2). But the
+// smfInfo prevails (§6.1.6.2.12 NOTE 1).
+func (p *Profile) supports(s SNSSAI) bool {
+	if len(p.SMF) > 0 {
+		return slices.ContainsFunc(p.SMF, func(i SMFInfo) bool {
+			return slices.ContainsFunc(i.Slices, func(x SMFSlice) bool { return x.SNSSAI.Overlaps(s) })
+		})
+	}
+	if p.PerPLMN != nil {
+		return slices.ContainsFunc(p.PerPLMN, func(x PLMNSNSSAIs) bool { return slices.ContainsFunc(x.SNSSAIs, s.Overlaps) })
+	}
+	return p.SNSSAIs == nil || slices.ContainsFunc(p.SNSSAIs, s.Overlaps)
+}

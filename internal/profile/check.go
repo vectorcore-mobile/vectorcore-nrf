@@ -25,8 +25,9 @@ const (
 	maxPatternSize = 20_000
 )
 
-// check collects what is wrong with one profile.
+// check collects what is wrong with one profile or subscription.
 type check struct {
+	what     string // for the answer
 	cause    string // of the first
 	params   []sbi.InvalidParam
 	patterns int // instructions so far
@@ -47,7 +48,7 @@ func (c *check) problem() error {
 	if c.cause == "" {
 		return nil
 	}
-	return &sbi.Problem{Status: http.StatusBadRequest, Cause: c.cause, Detail: "the NF profile is not valid", InvalidParams: c.params}
+	return &sbi.Problem{Status: http.StatusBadRequest, Cause: c.cause, Detail: c.what + " is not valid", InvalidParams: c.params}
 }
 
 // at is the place of a value. must is false inside optional attributes.
