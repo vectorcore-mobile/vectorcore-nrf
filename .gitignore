@@ -1,0 +1,20 @@
+# Working notes, never committed (temp/ is the only copy: do not clean it)
+temp/
+CLAUDE.md
+HANDOFF.md
+
+# Build output
+bin/
+node_modules/
+
+# Captures being written, and local environment
+*.pcap.tmp
+.env
+
+# Token signing keys. Tests make their own keys at run time.
+*.key
+*.pem
+
+# NRF state file (subscriptions) and its temporary copies, if run from the tree
+nrf.json
+nrf.json.*
