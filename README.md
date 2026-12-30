@@ -3,8 +3,8 @@
 [![CI](https://github.com/vectorcore-mobile/vectorcore-nrf/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/vectorcore-mobile/vectorcore-nrf/actions/workflows/ci.yml)
 
 > [!WARNING]
-> **Under development.** NFs can register, find each other and are told about changes, but it has
-> been tried with a few NFs only, not with a whole core. See [Status](#status).
+> **Under development.** NFs can register, find each other and are told about changes. Tried with an
+> Open5GS core, but not with user traffic, and there are no access tokens and no TLS. See [Status](#status).
 
 The 5G Core Network Repository Function (NRF) of VectorCore, written in Go. Network functions
 (NFs) register with the NRF, keep their registration alive with heartbeats, find each other
@@ -23,13 +23,20 @@ code and listed here:
 | Part | State |
 |---|---|
 | HTTP/2 server with limits and timeouts, config file, health, status and metrics | Built |
-| NF management (`nnrf-nfm`): register, replace, update, heartbeat, deregister, list, get | Built; tried with the AUSF, UDM and NSSF of Open5GS, and with vectorcore-hss |
-| Subscriptions and notifications, kept over a restart | Built; tried with the same NFs of Open5GS; vectorcore-hss does not subscribe |
-| NF discovery (`nnrf-disc`) | Built; tried with the AUSF and UDM of Open5GS and the AUSF of vectorcore-hss |
+| NF management (`nnrf-nfm`): register, replace, update, heartbeat, deregister, list, get | Built; tried with Open5GS and vectorcore-hss, see below |
+| Subscriptions and notifications, kept over a restart | Built; tried with Open5GS (vectorcore-hss does not subscribe) |
+| NF discovery (`nnrf-disc`) | Built; tried with the AMF and AUSF of Open5GS and the AUSF of vectorcore-hss |
 | Read-only management API, with an explanation of why an NF was or was not discovered; Prometheus metrics | Built |
 | OAuth2 access tokens (`nnrf-oauth2`) | Planned, phase 2 |
 | TLS with client certificates; more discovery parameters | Planned, phase 3 |
 | Read-only status page | Optional, last |
+
+Tried with Open5GS 2.8.0 (`157f611`): AMF, SMF, NSSF and SCP, with vectorcore-hss as UDM, UDR, PCF and
+AUSF and UERANSIM as gNB and phone. Phones register and get a PDU session, with and without the SCP, also
+after the NRF was killed and started again, a profile was changed or an SMF was killed. The UPF was a
+stand-in that only accepts sessions, so **no user traffic was tried**. One fault is known: an Open5GS NF
+that starts while another NF is dead but not removed yet (`nf_management.suspended_removal`) can choose
+the dead one.
 
 Optional in the standard and not built: compressed answers (compressed requests are taken), answers
 with only the changes of a profile, redirects to another NRF. For subscriptions: the conditions
