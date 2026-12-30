@@ -23,9 +23,9 @@ code and listed here:
 | Part | State |
 |---|---|
 | HTTP/2 server with limits and timeouts, config file, health, status and metrics | Built |
-| NF management (`nnrf-nfm`): register, replace, update, heartbeat, deregister, list, get | Built; tried with the AUSF, UDM and NSSF of Open5GS |
-| Subscriptions and notifications, kept over a restart | Built; tried with the same NFs |
-| NF discovery (`nnrf-disc`) | Built; tried with the AUSF and UDM of Open5GS |
+| NF management (`nnrf-nfm`): register, replace, update, heartbeat, deregister, list, get | Built; tried with the AUSF, UDM and NSSF of Open5GS, and with vectorcore-hss |
+| Subscriptions and notifications, kept over a restart | Built; tried with the same NFs of Open5GS; vectorcore-hss does not subscribe |
+| NF discovery (`nnrf-disc`) | Built; tried with the AUSF and UDM of Open5GS and the AUSF of vectorcore-hss |
 | Read-only management API, with an explanation of why an NF was or was not discovered; Prometheus metrics | Built |
 | OAuth2 access tokens (`nnrf-oauth2`) | Planned, phase 2 |
 | TLS with client certificates; more discovery parameters | Planned, phase 3 |
