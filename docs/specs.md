@@ -1,0 +1,130 @@
+# Specifications
+
+3GPP release: **Rel-17**. These are the newest Rel-17 versions in the 3GPP archive on 2026-12-30.
+Clause numbers in the code refer to them.
+
+| Document | Version | Used for |
+|---|---|---|
+| TS 29.510 | V17.16.0 | The NRF services: management, discovery, access tokens |
+| TS 29.500 | V17.16.0 | HTTP/2, headers, status codes and causes, feature negotiation |
+| TS 29.501 | V17.9.0 | URIs, PATCH, subscriptions, links, error bodies, query formats |
+| TS 29.571 | V17.13.0 | Common data types |
+| TS 23.501 | V17.15.0 | How NFs are chosen (§6.3) |
+| TS 23.502 | V17.15.0 | Procedures (§4.17) |
+| TS 33.501 | V17.16.0 | Authentication and authorisation (§13) |
+| TS 23.003 | V17.11.0 | Identifiers |
+| RFC 6901, 6902 | | JSON Pointer, JSON Patch |
+| RFC 9110, 9111, 9113 | | HTTP semantics, caching, HTTP/2 |
+| RFC 9457 | | Problem details |
+| RFC 7515, 7519, 6749 | | JWS, JWT, OAuth2 (phase 2) |
+
+The 3GPP documents cite RFC 7230-7235, 7540 and 7807. RFC 9110-9113 and 9457 replace them.
+
+## Clauses read
+
+**This is what was read, not what is implemented.** Nothing is implemented yet.
+
+- **TS 29.510:** §5.1, §5.2.1, §5.2.2.1 to §5.2.2.5.2, §5.2.2.5.6, §5.2.2.6 to §5.2.2.9, §5.3.1 to
+  §5.3.2.2.3; §6.1.1 to §6.1.3.5, §6.1.5, §6.1.6.2.2, .3, .5, .7 to .12, .16, .17, .19, .20, .25,
+  .27 to .30, .35 to .43, .107, §6.1.6.3.2, .6, .7, .12, .14, §6.1.7 to §6.1.9; §6.2.1 to §6.2.3.2,
+  §6.2.6.2.2 to .4 (parts), .13, §6.2.6.3.3, §6.2.7, §6.2.8, §6.2.9 (part); Annex B
+- **TS 29.500:** §5.2.2.2, §5.2.3.2.3, §5.2.3.3.6, §5.2.4 to §5.2.10, §6.2, §6.6.2 to §6.6.4, §6.9
+- **TS 29.501:** §4.4, §4.6.1.1.3.2, §4.6.2.2.3.2, §4.6.2.2.4, §4.6.2.3, §4.7.2.1, §4.8.1, §4.8.2,
+  §4.9.4, §5.3.13
+- **TS 29.571:** §5.2.4.1, §5.4.4.2, §5.4.4.4, §5.4.4.67, §5.4.5.1
+- **TS 23.502:** §4.17.1 to §4.17.4
+- **TS 33.501:** §13.3.0, §13.3.1
+- **RFC 6902:** §4.3, §5
+
+Not read yet: TS 23.501 §6.3 and TS 23.003 (before discovery is written); TS 29.510 §5.4 and §6.3,
+the rest of TS 33.501 §13 and RFC 7515, 7519 and 6749 (phase 2); the other conditions of a
+subscription (§6.1.6.2.54, .55, .60, .64, .67, .69, .70, .83, .100, .101) and the RFCs in full.
+
+## Rules to build
+
+### General
+
+| Rule | Clause |
+|---|---|
+| A method that no resource of the API has: 501. A method this resource does not have: 405 with `Allow` | 29.500 §5.2.7.2 |
+| Wrong or missing data: 400 with `cause` and `invalidParams`. The causes are in table 5.2.7.2-1 | 29.500 §5.2.7.2 |
+| Wrong media type: 415; for PATCH also `Accept-Patch`. Body too large: 413 | 29.500 §5.2.7.2 |
+| Unknown content encoding: 415 with `Accept-Encoding` | 29.500 §6.9.2.1 |
+| Unsupported query parameter: ignored for GET, 400 `INVALID_QUERY_PARAM` for other methods | 29.500 §5.2.9 |
+| Errors are `application/problem+json` | 29.501 §4.8.2 |
+| Objects in a query are JSON; arrays of simple types are separated by commas that are not percent-encoded | 29.501 §5.3.13 |
+| Curly brackets in a query may arrive without percent-encoding | 29.500 §5.2.10.2 |
+
+### Management
+
+| Rule | Clause (TS 29.510) |
+|---|---|
+| Instance ID: UUID version 4 | §5.2.2.2.2 |
+| PUT: 201 with `Location` when new, 200 when replaced | §5.2.2.2.2, §5.2.2.3.1 |
+| Custom NF types and vendor-specific or unknown attributes are accepted and kept | §5.2.2.2.2 |
+| `heartBeatTimer`: the value the NF proposes if acceptable, else ours; always in the answer | §6.1.6.2.2 |
+| Without `plmnList`, the PLMNs of the NRF are assumed | §6.1.6.2.2 |
+| At least one of `fqdn`, `ipv4Addresses`, `ipv6Addresses`; an FQDN if a service uses `https` | §6.1.6.2.2 NOTE 1, §6.1.6.2.3 NOTE 8 |
+| The answer may hold only the changes, if the NF supports that | Annex B |
+| PATCH is all or nothing. Unknown instance: 404. Wrong `If-Match`: 412. Changing something that is not there: 409 | §5.2.2.3.1 |
+| Heartbeat: PATCH that replaces `nfStatus` with `REGISTERED` or `UNDISCOVERABLE`; `load` may be added. 204, without a new `ETag` if nothing changed | §5.2.2.3.2, §6.1.2.2.4 |
+| No heartbeat for a configurable time longer than the interval: `SUSPENDED`, not discoverable, subscribers are told | §5.2.2.3.2 |
+| `load` without `loadTimeStamp`: the NRF should set the time | §6.1.6.2.2 |
+| List: `application/3gppHal+json`, `_links` with `self` and `item`, and `totalItemCount`. Without results there is no `item`. `limit`, or `page-number` with `page-size`. The `ETag` changes only when instances come or go | §6.1.3.2.3.1, §6.1.6.2.25 |
+| `nfServiceList` for requesters with the Service-Map feature, else `nfServices` | §6.1.6.2.2 NOTE 15, §6.1.9 |
+
+### Subscriptions and notifications
+
+| Rule | Clause (TS 29.510) |
+|---|---|
+| **The subscription ID has no hyphen** (pattern `^(...)?[^-]+$`), so it cannot be a plain UUID | §6.1.6.2.16 |
+| The NRF decides `validityTime` and always returns it | §5.2.2.5.2, §6.1.6.2.16 |
+| PATCH: 204 if the asked time is accepted, 200 with the subscription if another is set. That should not be later than asked | §5.2.2.5.6, 29.501 §4.6.2.2.3.2 |
+| `NfInstanceIdCond` for an instance we do not have: 404 `NF_NOT_FOUND`. Not allowed: 403 `SUBSCRIPTION_NOT_ALLOWED` | §6.1.7.3 |
+| Without `subscrCond` it is for all NFs; allow that only under strict rules | §6.1.6.2.16 NOTE 1 |
+| Nothing is sent about NFs the subscriber may not use | §5.2.2.5.2 |
+| A change of `nfStatus`, also to `SUSPENDED`, is `NF_PROFILE_CHANGED` | §5.2.2.6.2 |
+| `NF_PROFILE_CHANGED` has `nfProfile` or `profileChanges`, not both | §6.1.6.2.17 NOTE 1 |
+| An NF that starts or stops matching, or being allowed: `NF_PROFILE_CHANGED` with `conditionEvent` `NF_ADDED` (with the full profile) or `NF_REMOVED` | §6.1.6.2.17 NOTE 3 |
+| `allowedPlmns`, `allowedSnpns`, `allowedNfTypes`, `allowedNfDomains` and `allowedNssais` are never sent | §6.1.6.2.2, §6.1.6.2.3 |
+| `interPlmnFqdn` only to subscribers with the Inter-Plmn-Fqdn feature | §6.1.9 |
+| `subscriptionContext` is included | §6.1.6.2.17 |
+| `monitoredAttributes` or `unmonitoredAttributes`, not both; an array index stands for all elements | §6.1.6.2.43, §6.1.6.2.16 NOTE 5 |
+| Notifications about `load` may be limited by a threshold | §6.1.6.2.16 NOTE 3 |
+| Header `3gpp-Sbi-Callback: Nnrf_NFManagement_NFStatusNotify` | 29.500 §5.2.3.2.3 |
+| A callback URI is absolute, without query, fragment or user part | 29.501 §4.4.3 |
+
+### Discovery
+
+| Rule | Clause (TS 29.510) |
+|---|---|
+| **Unsupported parameters are ignored**, except `complex-query`: 400 `INVALID_QUERY_PARAM` | §5.3.2.2.2, §6.2.3.2.3.1 |
+| All other parameters must match, except the `preferred-...` ones | §6.2.3.2.3.1 |
+| `service-names`: an NF with at least one of them, returned with only those services | table 6.2.3.2.3.1-1 |
+| `snssais`: SST and SD must both be identical. The answer has only the S-NSSAIs that were asked for | same, NOTE 10 |
+| `perPlmnSnssaiList` overrides `sNssais`; a service's own list overrides that of the NF; the `smfInfo` prevails over the profile | §6.1.6.2.2, §6.1.6.2.3, §6.1.6.2.12 NOTE 1 |
+| No `smfInfo` and no `smfInfoList`: any DNN, TAI and access type, and the S-NSSAIs of the profile | §6.1.6.2.2 NOTE 12 |
+| No `taiList` and no `taiRangeList`: any TAI of the network | §6.1.6.2.11, §6.1.6.2.12 |
+| `dnn`: network and operator identifier compared by four rules; `*` in an SMF profile is any DNN | table 6.2.3.2.3.1-1 NOTE 11, §6.1.6.2.30 |
+| `guami`: if its AMF failed or was removed, its backup AMFs are returned | same, NOTE 1, §6.1.6.2.11 |
+| UDM, AUSF, PCF without `groupId` and ranges: any SUPI. No `routingIndicators` (UDM, AUSF): any | §6.1.6.2.7, .8, .20 |
+| `groupId` without ranges: the NRF must find out which SUPIs these are | same, NOTE 1 |
+| The `allowed...` lists of a service prevail over those of the NF. The PLMNs of the profile are always allowed | §6.1.6.2.3 NOTE 5 and `allowedPlmns` |
+| Not allowed to discover the NF type: 403 | §5.3.2.2.2 |
+| No match: 200 with an empty `nfInstances`; `noProfileMatchInfo` may say why | §5.3.2.2.2, §6.2.6.2.2 |
+| `validityPeriod` and `Cache-Control: max-age` are the same; `ETag` and `If-None-Match` | §6.2.2.2 |
+
+## Choices where the text leaves room
+
+- **`max-payload-size`** has "Default: 124". The text does not say if that also applies when the
+  parameter is absent. To decide when discovery is written.
+- **Patterns** (`allowedNfDomains`, SUPI and TAC ranges) are ECMA-262 regular expressions. Go's
+  `regexp` has no look-around or back-references, but cannot be made to run for very long. A pattern
+  it cannot read must never widen access.
+- **Which SUPIs belong to a `groupId`** is for the NRF to know (TS 23.501 §6.2.6.2). It needs a
+  setting, or these NFs are not returned for a `supi`. To decide when discovery is written.
+
+## Where the OpenAPI file differs from the text
+
+- `SubscriptionData.subscriptionId` is `required` and `readOnly` in the file. The text says it is
+  absent in the request (§6.1.6.2.16). Do not require it.
