@@ -16,11 +16,13 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"vectorcore-nrf/internal/profile"
@@ -67,6 +69,7 @@ type Config struct {
 type Manager struct {
 	cfg        Config
 	instanceID string
+	Sent       Sent
 	ctx        context.Context
 	cancel     context.CancelFunc
 	work       sync.WaitGroup
@@ -87,6 +90,12 @@ type Manager struct {
 
 	dirty chan struct{} // the state file is old
 	lock  *os.File      // held while we use the state file
+}
+
+// Sent counts the attempts to send a notification, since start.
+type Sent struct {
+	Delivered, Refused atomic.Uint64
+	Failed             atomic.Uint64 // to be tried again
 }
 
 // New reads the state file and starts. It fails if the file cannot be written.
@@ -368,6 +377,52 @@ func (m *Manager) Unsubscribe(id string) error {
 	return nil
 }
 
+// Info is the state of a subscription.
+type Info struct {
+	ID        string
+	Data      *profile.Subscription
+	Expires   time.Time
+	Pending   int  // NFs it is still to be told about
+	OnlyBasic bool // DEV-001 and DEV-002 are in use for it
+	Last      *Delivery
+}
+
+// List returns up to limit subscriptions from offset, in the order of their IDs,
+// and how many there are.
+func (m *Manager) List(offset, limit int) (list []Info, total int) {
+	m.mu.Lock()
+	ids := slices.Sorted(maps.Keys(m.subs))
+	total = len(ids)
+	ids = ids[min(offset, total):]
+	ids = ids[:min(limit, len(ids))]
+	subs := make([]*subscriber, len(ids))
+	for i, id := range ids {
+		s := m.subs[id]
+		subs[i] = s
+		list = append(list, Info{ID: id, Data: s.data, Expires: s.expires})
+	}
+	m.mu.Unlock()
+	for i, s := range subs {
+		s.mu.Lock()
+		list[i].Pending, list[i].OnlyBasic, list[i].Last = len(s.pending), s.onlyBasic, s.last
+		s.mu.Unlock()
+	}
+	return list, total
+}
+
+// Pending returns how many changes wait to be sent, for all subscribers together.
+func (m *Manager) Pending() (n int) {
+	m.mu.Lock()
+	all := slices.Collect(maps.Values(m.subs))
+	m.mu.Unlock()
+	for _, s := range all {
+		s.mu.Lock()
+		n += len(s.pending)
+		s.mu.Unlock()
+	}
+	return n
+}
+
 // Count returns the number of subscriptions.
 func (m *Manager) Count() int {
 	m.mu.Lock()
@@ -396,6 +451,7 @@ type subscriber struct {
 	working bool
 	// onlyBasic: the subscriber knows only NF_REGISTERED and NF_DEREGISTERED.
 	onlyBasic bool
+	last      *Delivery
 }
 
 // offer queues a change if it concerns the subscriber.

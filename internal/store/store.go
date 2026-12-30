@@ -123,6 +123,13 @@ func (s *Store) All() []Instance {
 	return out
 }
 
+// Bytes returns the size of all profiles together, which MaxBytes limits.
+func (s *Store) Bytes() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.bytes
+}
+
 // Put registers an instance (§5.2.2.2.2) or replaces its profile (§5.2.2.3.1).
 // created tells which. ifMatch is the If-Match header, or "". The error is a
 // *sbi.Problem; the store is then unchanged.

@@ -3,9 +3,11 @@ package subs
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"time"
 
 	"vectorcore-nrf/internal/jsondoc"
@@ -39,8 +41,37 @@ func newClient(cfg Config) *http.Client {
 // not handle the notification now.
 const again = 0
 
+// Delivery is the result of sending one notification.
+type Delivery struct {
+	Time   time.Time
+	Event  string
+	NF     string
+	Status int    // of the answer, or 0
+	Error  string // why there was none
+}
+
 // send sends a notification and returns the status of the answer, or again.
 func (s *subscriber) send(n *notification) int {
+	status, result, failure := s.post(n)
+	if s.ctx.Err() != nil {
+		return result
+	}
+	switch {
+	case result == again:
+		s.m.Sent.Failed.Add(1)
+	case result < 300:
+		s.m.Sent.Delivered.Add(1)
+	default:
+		s.m.Sent.Refused.Add(1)
+	}
+	s.mu.Lock()
+	s.last = &Delivery{Time: time.Now(), Event: n.event, NF: n.id, Status: status, Error: failure}
+	s.mu.Unlock()
+	return result
+}
+
+// post returns the status of the answer, what send returns, and an error.
+func (s *subscriber) post(n *notification) (status, result int, failure string) {
 	m := map[string]any{"event": n.event, "nfInstanceUri": s.m.uri(n.id), "subscriptionContext": s.data.Context(s.id)}
 	if n.condition != "" {
 		m["conditionEvent"] = n.condition
@@ -52,14 +83,14 @@ func (s *subscriber) send(n *notification) int {
 	body, err := jsondoc.Encode(m)
 	if err != nil {
 		log.Error("notification not sent", "err", err)
-		return http.StatusInternalServerError
+		return 0, http.StatusInternalServerError, err.Error()
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, s.m.cfg.Timeout)
 	defer cancel()
 	r, err := http.NewRequestWithContext(ctx, http.MethodPost, s.data.URI, bytes.NewReader(body))
 	if err != nil {
 		log.Error("notification not sent", "err", err)
-		return http.StatusBadRequest
+		return 0, http.StatusBadRequest, err.Error()
 	}
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Accept", "application/problem+json")
@@ -70,7 +101,10 @@ func (s *subscriber) send(n *notification) int {
 		if s.ctx.Err() == nil {
 			log.Warn("subscriber not reached, trying again", "err", err)
 		}
-		return again
+		if u, ok := errors.AsType[*url.Error](err); ok { // without the URI
+			err = u.Err
+		}
+		return 0, again, err.Error()
 	}
 	defer a.Body.Close()
 	_, _ = io.CopyN(io.Discard, a.Body, 64<<10) // so that the connection can be used again
@@ -79,11 +113,11 @@ func (s *subscriber) send(n *notification) int {
 		log.Debug("notification sent", "status", a.StatusCode)
 	case a.StatusCode >= 500 || a.StatusCode == http.StatusTooManyRequests:
 		log.Warn("the subscriber has a problem, trying again", "status", a.StatusCode)
-		return again
+		return a.StatusCode, again, ""
 	default:
 		// Not tried again: it would be refused again. An Open5GS NF answers 403 to news
 		// of itself and 404 if it does not know the NF that left.
 		log.Info("the subscriber refused a notification", "status", a.StatusCode)
 	}
-	return a.StatusCode
+	return a.StatusCode, a.StatusCode, ""
 }
