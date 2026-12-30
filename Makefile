@@ -16,6 +16,8 @@ test:
 fuzz:
 	go test -run xxx -fuzz '^FuzzConfig$$' -fuzztime $(FUZZTIME) ./internal/config
 	go test -run xxx -fuzz '^FuzzRouter$$' -fuzztime $(FUZZTIME) ./internal/sbi
+	go test -run xxx -fuzz '^FuzzPointer$$' -fuzztime $(FUZZTIME) ./internal/jsondoc
+	go test -run xxx -fuzz '^FuzzPatch$$' -fuzztime $(FUZZTIME) ./internal/jsondoc
 
 clean:
 	rm -rf bin
