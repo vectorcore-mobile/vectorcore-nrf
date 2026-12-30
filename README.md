@@ -3,8 +3,8 @@
 [![CI](https://github.com/vectorcore-mobile/vectorcore-nrf/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/vectorcore-mobile/vectorcore-nrf/actions/workflows/ci.yml)
 
 > [!WARNING]
-> **Under development: not usable as an NRF yet.** NFs can register and are told about each
-> other, but there is no discovery. See [Status](#status).
+> **Under development.** NFs can register, find each other and are told about changes, but it has
+> been tried with a few NFs only, not with a whole core. See [Status](#status).
 
 The 5G Core Network Repository Function (NRF) of VectorCore, written in Go. Network functions
 (NFs) register with the NRF, keep their registration alive with heartbeats, find each other
@@ -25,7 +25,7 @@ code and listed here:
 | HTTP/2 server with limits and timeouts, config file, health, status and metrics | Built |
 | NF management (`nnrf-nfm`): register, replace, update, heartbeat, deregister, list, get | Built; tried with the AUSF, UDM and NSSF of Open5GS |
 | Subscriptions and notifications, kept over a restart | Built; tried with the same NFs |
-| NF discovery (`nnrf-disc`) | Planned, phase 1 |
+| NF discovery (`nnrf-disc`) | Built; tried with the AUSF and UDM of Open5GS |
 | Read-only management API, with an explanation of why an NF was or was not discovered; Prometheus metrics | Planned, phase 1 |
 | OAuth2 access tokens (`nnrf-oauth2`) | Planned, phase 2 |
 | TLS with client certificates; more discovery parameters | Planned, phase 3 |
@@ -35,6 +35,14 @@ Optional in the standard and not built: compressed answers (compressed requests 
 with only the changes of a profile, redirects to another NRF. For subscriptions: the conditions
 `UPF_COND`, `NWDAF_COND`, `NEF_COND` and `DCCF_COND` (refused with 400), and `profileChanges` and
 compressed bodies in notifications.
+
+For discovery: `complex-query` (refused with 400), stored searches, `noProfileMatchInfo`, the priorities
+an NRF may set for `preferred-locality`, and 403 for a type of NF a requester may not discover (the
+answer is an empty list). Every parameter that is not in `internal/profile/search.go` is ignored, as the
+standard asks, and logged once as a warning: the answer can then have NFs that do not fit. That is also
+so for a parameter about a type of NF whose data we do not read, such as `dnn` for a UPF, BSF or CHF. A
+UDM, UDR, AUSF or PCF that registers with a `groupId` and no ranges is not found by `supi` or `gpsi`: the
+NRF does not know who is in the group.
 
 Not planned for now: other PLMNs (roaming, hNRF), NRF hierarchy and forwarding, shared data,
 stored searches, SCP domain routing, bootstrapping, and state shared between several NRFs.

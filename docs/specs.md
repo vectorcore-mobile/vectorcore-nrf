@@ -25,7 +25,7 @@ The 3GPP documents cite RFC 7230-7235, 7540 and 7807. RFC 9110-9113 and 9457 rep
 **This is what was read, not what is implemented.** Implemented so far: HTTP/2 only (29.500 §5.2.1),
 the general errors (29.500 §5.2.7.2), and of Nnrf_NFManagement the resources `nf-instances` and
 `nf-instances/{nfInstanceID}`, `subscriptions` and `subscriptions/{subscriptionID}` and the
-notifications. Discovery is not built yet.
+notifications; and of Nnrf_NFDiscovery the resource `nf-instances`.
 
 - **TS 29.510:** §5.1, §5.2.1, §5.2.2.1 to §5.2.2.5.2, §5.2.2.5.6, §5.2.2.6 to §5.2.2.9, §5.3.1 to
   §5.3.2.2.3; §6.1.1 to §6.1.3.5, §6.1.5, §6.1.6.2.2, .3, .5, .7 to .12, .16, .17, .19, .20, .25,
@@ -48,6 +48,13 @@ Read for step 2 and before subscriptions and discovery (long paragraphs in part)
 - **TS 23.003:** §2.2A, §2.10.1, §9.1, §9.1.1, §9.1.2, §19.4.2.3, §28.4.2, §28.12, §28.13
 - **RFC 9113:** §3.3, §3.4
 - **RFC 6901:** §3 to §7. **RFC 6902:** §4, §5, appendix A
+
+Read for step 7 (discovery):
+
+- **TS 29.510:** §5.3.2.2.1, .2, §6.2.2.2, §6.2.3.1, §6.2.3.2.1 to §6.2.3.2.3.1 with all parameters and notes,
+  §6.2.6.2.2 to .4, .6, .12 to .15, §6.2.6.3.3, §6.2.7 to §6.2.9; again §6.1.6.2.6 to .9, .11, .12, .20, .27 to .30
+- **TS 29.500:** §5.2.9, §5.2.10.1, .2, §6.6.2. **TS 29.501:** §5.3.13. **TS 29.571:** §5.2.4.6, §5.4.5.1
+- **TS 23.003:** §2.2A, §2.2B, §9.1, §9.1.1, §9.1.2, §9A. **TS 23.501:** §6.2.6.2, §6.3.1.0
 
 Not read yet: TS 29.510 §5.4 and §6.3, the rest of TS 33.501 §13 and RFC 7515, 7519 and 6749
 (phase 2); the RFCs in full.
@@ -221,15 +228,41 @@ TS 29.510 unless another document is named.
 - **Refused with 400:** the conditions `UPF_COND`, `NWDAF_COND`, `NEF_COND`, `DCCF_COND`, and
   attributes of two conditions in one (they are "mutually exclusive").
 
+## How discovery answers
+
+`internal/disc`, and `search.go` in `internal/profile`. All clauses are of TS 29.510 unless another
+document is named.
+
+- **Found** are NFs and services that are `REGISTERED`, by the `allowed...` rules as for subscribers. An NF
+  without a service left is returned only if it is allowed itself and the query asks for no service.
+- **S-NSSAI** (table 6.2.3.2.3.1-1 NOTE 10): identical SST and SD. An SD in `sdRanges`, or any SD with
+  `wildcardSd`, is one the NF has. The lists in the answer have only what was asked for, but an `smfInfo` stays
+  whole: NFs such as those of Open5GS keep the profile and look in it for other slices later.
+- **SMF:** one entry of `smfInfo` or `smfInfoList` has to match the TAI, the access type, and in one slice both
+  the S-NSSAI and the DNN.
+- **UDM, UDR, AUSF, PCF:** one entry of the info has to match all parameters. Without `groupId` and ranges, any
+  SUPI of the PLMNs of the NF. Ranges are compared at equal length.
+- **AMF by GUAMI** (NOTE 1, §6.1.6.2.11): if its AMF is suspended or expired, the `backupInfoAmfFailure` AMFs;
+  if it deregistered, the `backupInfoAmfRemoval` ones. This memory is lost at a restart.
+- **Preferences:** `preferred-nf-instances` and `preferred-tai` leave only matching NFs if there are any;
+  `preferred-locality` puts them first. `preferredSearch` tells what matched.
+- **Order:** preferred locality, priority, load, ID. The text gives the order no meaning, but it decides what
+  a limit leaves out; `numNfInstComplete` tells that something was.
+- **A requester of another PLMN** gets `interPlmnFqdn` as `fqdn` (§6.2.6.2.3 NOTE 3).
+- **Not allowed:** 200 without the NF, not 403, so that the answer does not tell that it exists.
+- **Features:** Service-Map and Query-SBIProtoc17-Ext1. More parameters are supported than these name.
+- A list in a query can have 100 items. That limit is ours.
+
 ## Choices where the text leaves room
 
 - **`max-payload-size`** has "Default: 124". The text does not say if that also applies when the
-  parameter is absent. To decide when discovery is written.
+  parameter is absent. We apply it: an answer has at most 124 000 octets unless asked otherwise, and never
+  more than 2 000 000, also with `max-payload-size-ext`.
 - **Patterns** (`allowedNfDomains`, SUPI and TAC ranges) are ECMA-262 regular expressions. Go's
   `regexp` has no look-around or back-references, but cannot be made to run for very long. A pattern
   it cannot read must never widen access.
 - **Which SUPIs belong to a `groupId`** is for the NRF to know (TS 23.501 §6.2.6.2). It needs a
-  setting, or these NFs are not returned for a `supi`. To decide when discovery is written.
+  setting, or these NFs are not returned for a `supi`. We do not return them; there is no such setting yet.
 
 ## Where the OpenAPI file differs from the text
 
