@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -11,9 +12,12 @@ import (
 	"time"
 )
 
-func freePort(t *testing.T) string {
+func freePort(t *testing.T, net127 int) string {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	// An address of this process and server alone, so that nobody takes the port
+	// meanwhile.
+	host := fmt.Sprintf("127.%d.%d.%d", net127, os.Getpid()>>8&255, os.Getpid()&255)
+	l, err := net.Listen("tcp", host+":0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,9 +31,9 @@ func TestRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir, management := t.TempDir(), freePort(t)
+	dir, management := t.TempDir(), freePort(t, 1)
 	logFile := filepath.Join(dir, "log", "nrf.log")
-	text := strings.NewReplacer("192.0.2.10:7777", freePort(t), "127.0.0.1:8080", management,
+	text := strings.NewReplacer("192.0.2.10:7777", freePort(t, 2), "127.0.0.1:8080", management,
 		`file: ""`, "file: "+logFile, "/var/lib/vectorcore/nrf/nrf.json", filepath.Join(dir, "nrf.json")).Replace(string(b))
 	path := filepath.Join(dir, "nrf.yaml")
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {

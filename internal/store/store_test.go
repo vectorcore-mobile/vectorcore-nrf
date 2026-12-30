@@ -334,19 +334,21 @@ func TestLimits(t *testing.T) {
 // bytes are counted right.
 func TestConcurrent(t *testing.T) {
 	cfg := config()
-	var last sync.Map // ID to the profile of the last event
+	// ID to the profile of the last event, as text: a PUT with the same profile is no
+	// event, but the store then has another, equal *Profile.
+	var last sync.Map
 	cfg.OnEvent = func(e Event) {
 		p := e.Old
 		if p == nil {
 			p = e.New
 		}
-		if prev, ok := last.Load(p.ID); ok != (e.Old != nil) || ok && prev != e.Old {
+		if prev, ok := last.Load(p.ID); ok != (e.Old != nil) || ok && prev != string(e.Old.JSON()) {
 			t.Errorf("event %d does not follow the one before", e.Kind)
 		}
 		if e.New == nil {
 			last.Delete(p.ID)
 		} else {
-			last.Store(p.ID, e.New)
+			last.Store(p.ID, string(e.New.JSON()))
 		}
 	}
 	s := New(cfg)
