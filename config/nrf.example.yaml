@@ -4,6 +4,7 @@
 log:
   level: info              # debug, info, warn, error; debug adds a line for each request
   file: ""                 # path of a log file (JSON lines), or "" for standard error (the journal)
+  recent: 200              # records kept in memory for the API's /logs, 1-1000
 nf_instance_id: ""         # of this NRF, a UUID version 4; "": made once and kept in the state file
 # The subscriptions, and what the subscribers were told, for the time after a restart.
 # Its directory must be there and writable. Only one NRF can use it.
@@ -65,6 +66,7 @@ subscriptions:
 # it on the local machine or a trusted network.
 management:
   listen: 127.0.0.1:8080
+  recent_events: 500       # kept in memory for the API's /events, 1-10000
   read_timeout: 10s
   write_timeout: 10s
   idle_timeout: 60s

@@ -16,6 +16,7 @@ import (
 
 	"vectorcore-nrf/internal/config"
 	"vectorcore-nrf/internal/disc"
+	"vectorcore-nrf/internal/logs"
 	"vectorcore-nrf/internal/mgmt"
 	"vectorcore-nrf/internal/nfm"
 	"vectorcore-nrf/internal/profile"
@@ -69,6 +70,9 @@ func logEvent(log *slog.Logger, e store.Event) {
 	switch {
 	case e.Kind == store.Registered:
 		log.Info("NF registered", "status", p.Status)
+		if bad := p.Unreadable(); bad != nil {
+			log.Warn("patterns in allowedNfDomains cannot be read: they allow nobody", "patterns", bad)
+		}
 	case e.Kind == store.Deregistered:
 		log.Info("NF deregistered")
 	case e.Kind == store.Expired:
@@ -102,6 +106,8 @@ func run(ctx context.Context, path string, debug bool) error {
 	if debug || *cfg.Log.File == "" {
 		handlers = append(handlers, slog.NewTextHandler(os.Stderr, options))
 	}
+	records := logs.NewRing[logs.Entry](cfg.Log.Recent)
+	handlers = append(handlers, logs.Handler(records, options.Level))
 	log := slog.New(slog.NewMultiHandler(handlers...))
 
 	started := time.Now()
@@ -113,6 +119,7 @@ func run(ctx context.Context, path string, debug bool) error {
 	}
 	seconds := func(d config.Duration) int { return int(time.Duration(d) / time.Second) }
 	events := make(chan store.Event, 1000)
+	recent := logs.NewRing[mgmt.Event](cfg.Management.RecentEvents)
 	x := cfg.Subscriptions
 	var instances *store.Store
 	manager, err := subs.New(subs.Config{
@@ -141,7 +148,7 @@ func run(ctx context.Context, path string, debug bool) error {
 			discovery.Event(e)
 			select {
 			case events <- e:
-			default: // only a line in the log is lost; the store must not wait for it
+			default: // only a line in the log and in /events is lost; the store must not wait for it
 			}
 		}})
 	defer instances.Close()
@@ -150,6 +157,9 @@ func run(ctx context.Context, path string, debug bool) error {
 			select {
 			case e := <-events:
 				logEvent(log, e)
+				if x, ok := mgmt.NewEvent(e); ok {
+					recent.Add(x)
+				}
 			case <-ctx.Done():
 				return
 			}
@@ -176,7 +186,8 @@ func run(ctx context.Context, path string, debug bool) error {
 	}
 	defer stop("sbi", sbiServer.Stop)
 	mgmtServer, err := mgmt.Start(cfg.Management.Listen,
-		mgmt.Handler(mgmt.Source{Version: version, BuildDate: buildDate, StartedAt: started, SBI: sbiServer}),
+		mgmt.Handler(mgmt.Source{Version: version, BuildDate: buildDate, StartedAt: started, SBI: sbiServer,
+			Store: instances, Subs: manager, Discovery: discovery, Events: recent, Logs: records}),
 		mgmt.Limits{ReadTimeout: time.Duration(cfg.Management.ReadTimeout), WriteTimeout: time.Duration(cfg.Management.WriteTimeout),
 			IdleTimeout: time.Duration(cfg.Management.IdleTimeout)}, log)
 	if err != nil {

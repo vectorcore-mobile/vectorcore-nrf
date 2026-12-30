@@ -45,8 +45,9 @@ type Config struct {
 
 // Log is the "log" section.
 type Log struct {
-	Level string  `yaml:"level"`
-	File  *string `yaml:"file"` // "" for standard error
+	Level  string  `yaml:"level"`
+	File   *string `yaml:"file"` // "" for standard error
+	Recent int     `yaml:"recent"`
 }
 
 // SBI is the "sbi" section: the server the other NFs use.
@@ -105,6 +106,7 @@ type PLMN struct {
 // Management is the "management" section: the server for the operator.
 type Management struct {
 	Listen       string   `yaml:"listen"`
+	RecentEvents int      `yaml:"recent_events"`
 	ReadTimeout  Duration `yaml:"read_timeout"`
 	WriteTimeout Duration `yaml:"write_timeout"`
 	IdleTimeout  Duration `yaml:"idle_timeout"`
@@ -274,6 +276,8 @@ func (c *Config) validate() error {
 	}
 
 	listen("management.listen", c.Management.Listen)
+	number("log.recent", int64(c.Log.Recent), 1, 1000)
+	number("management.recent_events", int64(c.Management.RecentEvents), 1, 10000)
 	timeout("management.read_timeout", c.Management.ReadTimeout)
 	timeout("management.write_timeout", c.Management.WriteTimeout)
 	timeout("management.idle_timeout", c.Management.IdleTimeout)
