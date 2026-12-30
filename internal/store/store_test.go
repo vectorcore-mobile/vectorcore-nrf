@@ -76,7 +76,7 @@ func open(t *testing.T, cfg Config) (*Store, *recorder) {
 
 func put(t testing.TB, s *Store, p *profile.Profile) (Instance, bool) {
 	t.Helper()
-	i, created, err := s.Put(p)
+	i, created, err := s.Put(p, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,14 +114,14 @@ func TestRegisterReplaceRemove(t *testing.T) {
 		if _, ok := s.Get(strings.ToUpper(id)); !ok {
 			t.Error("not found in upper case")
 		}
-		if err := s.Remove(id); err != nil {
+		if err := s.Remove(id, ""); err != nil {
 			t.Error(err)
 		}
 		r.expect(t, "2 REGISTERED>")
 		if _, ok := s.Get(id); ok || len(s.All()) != 0 || s.bytes != 0 {
 			t.Error("still there")
 		}
-		expectStatus(t, s.Remove(id), 404, "")
+		expectStatus(t, s.Remove(id, ""), 404, "")
 		_, _, err := s.Patch(id, "", []byte(heartbeat))
 		expectStatus(t, err, 404, "")
 		time.Sleep(time.Hour) // of the fake clock: no timer is left
@@ -205,7 +205,7 @@ func TestOwnStatus(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, r := open(t, config())
 		for _, status := range []string{"SUSPENDED", "UNDISCOVERABLE"} {
-			i, _, err := s.Put(nf(t, id, ""))
+			i, _, err := s.Put(nf(t, id, ""), "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -247,7 +247,7 @@ func TestLoadTimeStamp(t *testing.T) {
 		if _, changed := do(`[{"op":"replace","path":"/load","value":7}]`); changed {
 			t.Error("the same load changed the profile")
 		}
-		if _, created, _ := s.Put(nf(t, id, svc)); created {
+		if _, created, _ := s.Put(nf(t, id, svc), ""); created {
 			t.Error("created")
 		}
 		if i, _ := s.Get(id); i.ETag != first.ETag {
@@ -275,6 +275,21 @@ func TestIfMatch(t *testing.T) {
 			expectStatus(t, err, 412, "")
 		}
 	}
+	p := nf(t, id, `,"priority":1`)
+	_, _, err := s.Put(p, `"x"`)
+	expectStatus(t, err, 412, "")
+	expectStatus(t, s.Remove(id, `"x"`), 412, "")
+	if now, _ := s.Get(id); now.ETag != i.ETag {
+		t.Error("a refused request changed the profile")
+	}
+	if i, _, err = s.Put(p, i.ETag); err != nil {
+		t.Error(err)
+	}
+	if err := s.Remove(id, i.ETag); err != nil {
+		t.Error(err)
+	}
+	_, _, err = s.Put(p, "*") // there is none to match
+	expectStatus(t, err, 412, "")
 }
 
 func TestLimits(t *testing.T) {
@@ -282,12 +297,12 @@ func TestLimits(t *testing.T) {
 	for n := range 3 {
 		put(t, s, nf(t, number(n), ""))
 	}
-	_, _, err := s.Put(nf(t, number(3), ""))
+	_, _, err := s.Put(nf(t, number(3), ""), "")
 	expectStatus(t, err, 500, "INSUFFICIENT_RESOURCES")
 	if _, created := put(t, s, nf(t, number(0), `,"priority":1`)); created { // those we have can go on
 		t.Error("created")
 	}
-	if err := s.Remove(number(1)); err != nil {
+	if err := s.Remove(number(1), ""); err != nil {
 		t.Error(err)
 	}
 	put(t, s, nf(t, number(3), ""))
@@ -344,10 +359,10 @@ func TestConcurrent(t *testing.T) {
 				if _, _, err := s.Patch(number(0), "", []byte(`[{"op":"add","path":"/list/-","value":1}]`)); err != nil {
 					t.Error(err)
 				}
-				if _, _, err := s.Put(nf(t, number(1), "")); err != nil {
+				if _, _, err := s.Put(nf(t, number(1), ""), ""); err != nil {
 					t.Error(err)
 				}
-				_ = s.Remove(number(1))
+				_ = s.Remove(number(1), "")
 				s.All()
 				s.Get(number(1))
 			}

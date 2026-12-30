@@ -124,11 +124,15 @@ func (s *Store) All() []Instance {
 }
 
 // Put registers an instance (§5.2.2.2.2) or replaces its profile (§5.2.2.3.1).
-// created tells which. The error is a *sbi.Problem; the store is then unchanged.
-func (s *Store) Put(p *profile.Profile) (i Instance, created bool, err error) {
+// created tells which. ifMatch is the If-Match header, or "". The error is a
+// *sbi.Problem; the store is then unchanged.
+func (s *Store) Put(p *profile.Profile, ifMatch string) (i Instance, created bool, err error) {
 	for {
 		e := s.find(p.ID)
 		if e == nil {
+			if ifMatch != "" { // RFC 9110 §13.1.1: there is no current representation
+				return Instance{}, false, preconditionFailed()
+			}
 			n, err := s.complete(p, nil)
 			if err != nil {
 				return Instance{}, false, err
@@ -138,7 +142,12 @@ func (s *Store) Put(p *profile.Profile) (i Instance, created bool, err error) {
 			}
 			continue // another registration was faster
 		}
-		i, ok, err := s.replace(e, func(prev *profile.Profile) (*profile.Profile, error) { return s.complete(p, prev) })
+		i, ok, err := s.replace(e, func(prev *profile.Profile) (*profile.Profile, error) {
+			if !matches(ifMatch, s.tag(e)) {
+				return nil, preconditionFailed()
+			}
+			return s.complete(p, prev)
+		})
 		if ok || err != nil {
 			return i, false, err
 		}
@@ -158,11 +167,8 @@ func (s *Store) Patch(id, ifMatch string, patch []byte) (i Instance, changed boo
 	}
 	var before string
 	i, ok, err := s.replace(e, func(prev *profile.Profile) (*profile.Profile, error) {
-		s.mu.RLock()
-		before = e.seen.ETag
-		s.mu.RUnlock()
-		if ifMatch != "" && !matches(ifMatch, before) {
-			return nil, &sbi.Problem{Status: http.StatusPreconditionFailed, Detail: "the NF profile has another entity tag"}
+		if before = s.tag(e); !matches(ifMatch, before) {
+			return nil, preconditionFailed()
 		}
 		n, err := prev.Patch(patch, s.cfg.Profile)
 		if err != nil {
@@ -177,12 +183,15 @@ func (s *Store) Patch(id, ifMatch string, patch []byte) (i Instance, changed boo
 }
 
 // Remove deregisters an instance (§5.2.2.4.1).
-func (s *Store) Remove(id string) error {
+func (s *Store) Remove(id, ifMatch string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.instances[strings.ToLower(id)]
 	if !ok {
 		return notFound()
+	}
+	if !matches(ifMatch, e.seen.ETag) {
+		return preconditionFailed()
 	}
 	s.remove(e, Deregistered)
 	return nil
@@ -192,9 +201,22 @@ func notFound() error {
 	return &sbi.Problem{Status: http.StatusNotFound, Detail: "no such NF instance"}
 }
 
-// matches evaluates If-Match (RFC 9110 §13.1.1). Our tags have no commas, and a
+func preconditionFailed() error {
+	return &sbi.Problem{Status: http.StatusPreconditionFailed, Detail: "the NF profile has another entity tag"}
+}
+
+func (s *Store) tag(e *instance) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return e.seen.ETag
+}
+
+// matches evaluates If-Match (RFC 9110 §13.1.1), or "" for none. Our tags have no commas, and a
 // weak tag never matches (§8.8.3.2).
 func matches(header, tag string) bool {
+	if header == "" {
+		return true
+	}
 	for t := range strings.SplitSeq(header, ",") {
 		if t = strings.TrimSpace(t); t == "*" || t == tag {
 			return true
