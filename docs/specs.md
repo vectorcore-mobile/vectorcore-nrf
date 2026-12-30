@@ -157,6 +157,21 @@ attribute. We refuse it with 400, the cause of table 5.2.7.2-1 and the place as 
 - A service in both `nfServiceList` and `nfServices`: the one in `nfServiceList` counts, as
   `nfServices` is deprecated.
 
+## How NF instances are kept
+
+`internal/store`; no service uses it yet. All clauses are of TS 29.510.
+
+- **Heartbeat interval** (§6.1.6.2.2): the one the NF proposes if it is within our limits, otherwise ours.
+- **No heartbeat** (§5.2.2.3.2): after the interval and a margin the status becomes `SUSPENDED`. The
+  next successful PATCH or PUT restores the status the NF gave. A PATCH that fails is no sign of life.
+- **Removal:** an NF that stays suspended is removed after a time we set. The text has no such rule;
+  without it, NFs that are gone would fill the store.
+- **`loadTimeStamp`:** set by us if the NF sends none. A load with the same value keeps its time, so
+  that a heartbeat does not change the entity tag ("if no attribute is modified", §5.2.2.3.2).
+- **Entity tag** (§6.1.2.2.4): a hash of the profile, so the same profile has the same tag. `If-Match`
+  uses the strong comparison (RFC 9110 §8.8.3.2, §13.1.1); 412 if it does not match.
+- **Full store:** 500 `INSUFFICIENT_RESOURCES` (29.500 table 5.2.7.2-1).
+
 ## Choices where the text leaves room
 
 - **`max-payload-size`** has "Default: 124". The text does not say if that also applies when the

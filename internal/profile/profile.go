@@ -156,7 +156,9 @@ func (p *Profile) Patch(b []byte, l Limits) (*Profile, error) {
 		return nil, &sbi.Problem{Status: http.StatusForbidden, Cause: "MODIFICATION_NOT_ALLOWED",
 			Detail: "the ID of an NF instance cannot change", InvalidParams: []sbi.InvalidParam{{Param: "/nfInstanceId"}}}
 	}
-	if len(n.raw) > l.MaxBytes {
+	// A profile can be a little over the limit already, by what the NRF added. Its
+	// heartbeats must still work.
+	if len(n.raw) > l.MaxBytes && len(n.raw) > len(p.raw) {
 		return nil, tooLarge("the profile may have %d bytes", l.MaxBytes)
 	}
 	return n, nil
