@@ -193,7 +193,8 @@ attribute. We refuse it with 400, the cause of table 5.2.7.2-1 and the place as 
 - A heartbeat with `replace` of `/load` from an NF that registered without a load: 409, as for every
   attribute that is not there (§5.2.2.3.1). Open5GS always registers with a load.
 - **`If-Match`** also for PUT and DELETE, as TS 29.500 table 5.2.2.2-1 has it. `If-None-Match` for GET.
-- **List:** also NFs that are `SUSPENDED`: they are registered. One `ETag` for the whole collection, so
+- **List:** without NFs that are `SUSPENDED`, although they are registered (§5.2.2.8.1): **DEV-003**, for
+  Open5GS NFs, which take over all they find there and do not look at `nfStatus`. One `ETag` for the whole collection, so
   it is the same on all pages (§6.1.3.2.3.1 NOTE 2).
 - **GET** gives every profile to everyone, with its `allowed...` attributes: they are only kept out of
   notifications (§6.1.6.2.2). Without TLS client certificates we do not know who asks.

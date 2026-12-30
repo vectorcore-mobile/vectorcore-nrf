@@ -10,8 +10,8 @@ The 5G Core Network Repository Function (NRF) of VectorCore, written in Go. Netw
 (NFs) register with the NRF, keep their registration alive with heartbeats, find each other
 through it, and are told when another NF comes, changes or goes.
 
-Behaviour is to follow 3GPP Release 17, mainly TS 29.510. Where that would break compatibility
-with Open5GS NFs, and only there, Open5GS wins; each such place will be marked `DEVIATION` in the
+Behaviour follows 3GPP Release 17, mainly TS 29.510. Where that would break compatibility
+with Open5GS NFs, and only there, Open5GS wins; each such place is marked `DEVIATION` in the
 code and listed here:
 
 - **A changed or suspended NF (DEV-001, DEV-002).** Open5GS NFs refuse the event `NF_PROFILE_CHANGED`
@@ -68,8 +68,8 @@ cp config/nrf.example.yaml nrf.yaml     # then set sbi.listen, sbi.api_root and 
 bin/nrf -c nrf.yaml                     # -d: log to the console as well as to log.file
 ```
 
-Every setting is explained in [config/nrf.example.yaml](config/nrf.example.yaml). A systemd unit is
-in [systemd/](systemd/vectorcore-nrf.service). `make test` runs gofmt, vet and the tests with the race
+The [operator manual](docs/manual.md) explains installation, every setting, the management API, the metrics
+and what to do when something is wrong. A systemd unit is in [systemd/](systemd/vectorcore-nrf.service). `make test` runs gofmt, vet and the tests with the race
 detector; `make fuzz` runs the fuzz tests.
 
 The NFs use `sbi.listen` with HTTP/2 without TLS (prior knowledge). The management port has:

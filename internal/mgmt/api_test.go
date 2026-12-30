@@ -8,8 +8,10 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -324,6 +326,34 @@ func TestMetrics(t *testing.T) {
 		if !line.MatchString(strings.TrimSuffix(l, "\n")) {
 			t.Errorf("bad line %q", l)
 		}
+	}
+}
+
+// The manual has every path and every metric, and no others.
+func TestManual(t *testing.T) {
+	b, err := os.ReadFile("../../docs/manual.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := newNRF(t, new(atomic.Int32))
+	defer n.stop()
+	_, metrics := n.ask("GET", "/metrics")
+	_, openapi := n.ask("GET", BasePath+"/openapi.json")
+	sorted := func(all [][]string) string {
+		var x []string
+		for _, m := range all {
+			x = append(x, m[1])
+		}
+		slices.Sort(x)
+		return strings.Join(slices.Compact(x), " ")
+	}
+	names := sorted(regexp.MustCompile(`(?m)^# TYPE (\S+)`).FindAllStringSubmatch(metrics, -1))
+	if got := sorted(regexp.MustCompile("(?m)^\\| `(nrf_[a-z_]+)`").FindAllStringSubmatch(string(b), -1)); got != names || names == "" {
+		t.Errorf("metrics:\n%s\nmanual:\n%s", names, got)
+	}
+	paths := sorted(regexp.MustCompile(`"/api/v1(/[^"]+)":`).FindAllStringSubmatch(openapi, -1))
+	if got := sorted(regexp.MustCompile("(?m)^\\| `(/[^`]+)`").FindAllStringSubmatch(string(b), -1)); got != paths || paths == "" {
+		t.Errorf("paths:\n%s\nmanual:\n%s", paths, got)
 	}
 }
 

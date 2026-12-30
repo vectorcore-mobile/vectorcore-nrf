@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -93,6 +94,40 @@ func TestRefused(t *testing.T) {
 	}
 	if _, err := Load(t.TempDir() + "/none.yaml"); err == nil {
 		t.Error("missing file accepted")
+	}
+}
+
+// The manual has every setting of the example with its value, and no other.
+func TestManual(t *testing.T) {
+	b, err := os.ReadFile("../../docs/manual.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manual := map[string]string{}
+	for _, m := range regexp.MustCompile("(?m)^\\| `([a-z_.]+)` \\| `(.+?)` \\| .+ \\|$").FindAllStringSubmatch(string(b), -1) {
+		manual[m[1]] = m[2]
+	}
+	section := ""
+	for _, l := range strings.Split(read(t), "\n") {
+		text, _, _ := strings.Cut(l, " #")
+		name, value, ok := strings.Cut(strings.TrimSpace(text), ":")
+		if !ok || strings.HasPrefix(strings.TrimSpace(l), "#") {
+			continue
+		}
+		if value = strings.TrimSpace(value); value == "" {
+			section = name + "."
+			continue
+		}
+		if strings.HasPrefix(l, " ") {
+			name = section + name
+		}
+		if manual[name] != value {
+			t.Errorf("%s: the manual has %q, the example %q", name, manual[name], value)
+		}
+		delete(manual, name)
+	}
+	if len(manual) != 0 {
+		t.Errorf("in the manual only: %v", manual)
 	}
 }
 
