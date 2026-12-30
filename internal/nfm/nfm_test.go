@@ -314,20 +314,41 @@ func TestCompressedRegistration(t *testing.T) {
 }
 
 // An NF that is gone can still be read, with its status, until it is removed.
-// Open5GS registers again if a GET of a listed instance fails (lib/sbi/nf-sm.c,
-// 157f611), so everything in the list must be readable.
+//
+// DEV-003: but it is not in the list, although §5.2.2.8.1 wants every registered
+// NF there. An Open5GS NF that starts takes over all it finds in the list and
+// does not look at nfStatus when it chooses one (ogs_sbi_discovery_param_is_matched,
+// lib/sbi/context.c, 157f611). Do not "fix" this without temp/DEVIATIONS.md.
 func TestSuspended(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		n := start(t)
 		expect(t, n.do("PUT", uri, nf(id, "SMF", "")), 201, "")
+		listed := func(want bool) string {
+			t.Helper()
+			var tag string
+			for _, q := range []string{"?nf-type=SMF", ""} {
+				w := n.do("GET", base+q, "")
+				expect(t, w, 200, "")
+				if (object(t, w)["totalItemCount"] == 1.0) != want || strings.Contains(w.Body.String(), uri+`"`) != want {
+					t.Errorf("%q, want it listed: %v: %s", q, want, w.Body)
+				}
+				tag = w.Header().Get("ETag")
+			}
+			return tag
+		}
+		before := listed(true)
 		time.Sleep(21 * time.Second)
 		synctest.Wait()
 		w := n.do("GET", uri, "")
 		expect(t, w, 200, "")
-		if object(t, w)["nfStatus"] != "SUSPENDED" || object(t, n.do("GET", base, ""))["totalItemCount"] != 1.0 {
+		if object(t, w)["nfStatus"] != "SUSPENDED" {
 			t.Errorf("%s", w.Body)
 		}
+		if listed(false) == before {
+			t.Error("the list changed, its tag did not")
+		}
 		expect(t, n.do("PATCH", uri, heartbeat), 204, "")
+		listed(true)
 		if w := n.do("GET", uri, ""); object(t, w)["nfStatus"] != "REGISTERED" {
 			t.Errorf("%s", w.Body)
 		}

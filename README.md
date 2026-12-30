@@ -17,6 +17,12 @@ code and listed here:
 - **A changed or suspended NF (DEV-001, DEV-002).** Open5GS NFs refuse the event `NF_PROFILE_CHANGED`
   with 400. A subscriber that does so gets `NF_REGISTERED` with the new profile instead, or
   `NF_DEREGISTERED` if the NF is suspended. Other subscribers get what the standard says.
+- **The list of NF instances (DEV-003).** It leaves out suspended NFs, for every reader. An Open5GS NF
+  takes over all NFs in the list when it starts and does not look at their status, so it would use a
+  dead one. A suspended NF can still be read by its ID.
+
+These are there for Open5GS only. An NF of VectorCore must not depend on them: it has to accept
+`NF_PROFILE_CHANGED` and must not choose an NF whose status is not `REGISTERED`.
 
 ## Status
 
@@ -34,9 +40,7 @@ code and listed here:
 Tried with Open5GS 2.8.0 (`157f611`): AMF, SMF, NSSF and SCP, with vectorcore-hss as UDM, UDR, PCF and
 AUSF and UERANSIM as gNB and phone. Phones register and get a PDU session, with and without the SCP, also
 after the NRF was killed and started again, a profile was changed or an SMF was killed. The UPF was a
-stand-in that only accepts sessions, so **no user traffic was tried**. One fault is known: an Open5GS NF
-that starts while another NF is dead but not removed yet (`nf_management.suspended_removal`) can choose
-the dead one.
+stand-in that only accepts sessions, so **no user traffic was tried**.
 
 Optional in the standard and not built: compressed answers (compressed requests are taken), answers
 with only the changes of a profile, redirects to another NRF. For subscriptions: the conditions

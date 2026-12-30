@@ -309,7 +309,7 @@ type uriList struct {
 }
 
 // list returns the URIs of all instances, or of one type (§5.2.2.8.1,
-// §6.1.3.2.3.1). Those that are SUSPENDED are registered too.
+// §6.1.3.2.3.1), except those that are SUSPENDED.
 func (s service) list(w http.ResponseWriter, r *http.Request) {
 	q := readQuery(r)
 	nfType, byType := q.one("nf-type")
@@ -327,6 +327,10 @@ func (s service) list(w http.ResponseWriter, r *http.Request) {
 	var ids []string
 	hash := sha256.New()
 	for _, i := range s.Store.All() {
+		// DEVIATION(DEV-003): a SUSPENDED NF is registered (§5.2.2.8.1) but left out: Open5GS NFs would use it.
+		if i.Profile.Status == profile.StatusSuspended {
+			continue
+		}
 		if !byType || i.Profile.Type == nfType {
 			ids = append(ids, i.Profile.ID)
 			hash.Write([]byte(i.Profile.ID))

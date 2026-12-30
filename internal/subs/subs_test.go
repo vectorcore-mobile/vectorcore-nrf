@@ -314,6 +314,26 @@ func TestOpen5GSFallback(t *testing.T) {
 	})
 }
 
+// DEV-003: an Open5GS NF that starts while another is SUSPENDED does not find it
+// in the list. It must learn of it when the heartbeats return.
+func TestOpen5GSRecovery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := start(t, config(t))
+		defer n.stop()
+		n.nf.set(open5gs)
+		n.put(t, id, "")
+		time.Sleep(15 * time.Second)
+		synctest.Wait()
+		n.subscribe(t, smfs)
+		n.nf.expect(t)
+		n.patch(t, id, heartbeat)
+		n.nf.expect(t, "PROFILE_CHANGED REGISTERED ->400", "REGISTERED REGISTERED")
+		if n.nf.bodies[1]["nfProfile"] == nil {
+			t.Error("without the profile")
+		}
+	})
+}
+
 // A subscriber that knows the event but has another reason for 400 does not
 // lose the standard.
 func TestOther400(t *testing.T) {
