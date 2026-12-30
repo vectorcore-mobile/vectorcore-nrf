@@ -17,7 +17,7 @@ var limits = Limits{MaxConnections: 10, MaxStreams: 10, MaxHeaderBytes: 8192, Ma
 
 func start(t *testing.T, h http.HandlerFunc, l Limits) *Server {
 	t.Helper()
-	s, err := Start("127.0.0.1:0", h, l, slog.New(slog.DiscardHandler))
+	s, err := Start("127.0.0.1:0", "NRF-test", h, l, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,20 @@ func TestStop(t *testing.T) {
 
 func TestAddressInUse(t *testing.T) {
 	s := start(t, ok, limits)
-	if _, err := Start(s.Addr(), http.HandlerFunc(ok), limits, slog.New(slog.DiscardHandler)); err == nil {
+	if _, err := Start(s.Addr(), "", http.HandlerFunc(ok), limits, slog.New(slog.DiscardHandler)); err == nil {
 		t.Error("no error")
+	}
+}
+
+// TS 29.500 §6.10.8.2.
+func TestServerHeader(t *testing.T) {
+	s := start(t, NewRouter().ServeHTTP, limits)
+	r, err := h2c(t).Get("http://" + s.Addr() + "/none")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	if r.StatusCode < 400 || r.Header.Get("Server") != "NRF-test" {
+		t.Error(r.StatusCode, r.Header)
 	}
 }

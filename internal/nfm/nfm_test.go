@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"vectorcore-nrf/internal/profile"
 	"vectorcore-nrf/internal/sbi"
 	"vectorcore-nrf/internal/store"
+	"vectorcore-nrf/internal/subs"
 )
 
 const (
@@ -34,11 +36,20 @@ type nrf struct {
 }
 
 func start(t testing.TB) nrf {
-	s := store.New(store.Config{Heartbeat: 10, MinHeartbeat: 5, MaxHeartbeat: 60, Margin: 10 * time.Second, RemoveAfter: time.Minute,
-		PLMNs: []profile.PLMN{{MCC: "001", MNC: "01"}}, Profile: limits, MaxInstances: 100, MaxBytes: 1 << 20})
+	var s *store.Store
+	log := slog.New(slog.DiscardHandler)
+	m, err := subs.New(subs.Config{APIRoot: apiRoot, Validity: time.Hour, MaxSubscriptions: 100, MaxBytes: 4096, MaxDepth: 16, LoadChange: 10,
+		Grace: time.Minute, Timeout: time.Second, RetryMax: time.Second, PingInterval: time.Minute, StateFile: filepath.Join(t.TempDir(), "nrf.json"),
+		Find: func(id string) (*profile.Profile, bool) { i, ok := s.Get(id); return i.Profile, ok }, Log: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Close)
+	s = store.New(store.Config{Heartbeat: 10, MinHeartbeat: 5, MaxHeartbeat: 60, Margin: 10 * time.Second, RemoveAfter: time.Minute,
+		PLMNs: []profile.PLMN{{MCC: "001", MNC: "01"}}, Profile: limits, MaxInstances: 100, MaxBytes: 1 << 20, OnEvent: m.Event})
 	t.Cleanup(s.Close)
-	return nrf{sbi.NewRouter(API(Config{Store: s, Bodies: &sbi.Bodies{Max: 64 << 10, MaxTotal: 1 << 20}, Profile: limits,
-		APIRoot: apiRoot, Log: slog.New(slog.DiscardHandler)})), s}
+	return nrf{sbi.NewRouter(API(Config{Store: s, Subs: m, Bodies: &sbi.Bodies{Max: 64 << 10, MaxTotal: 1 << 20}, Profile: limits,
+		APIRoot: apiRoot, Log: log})), s}
 }
 
 // do sends a request. headers are pairs of name and value; a Content-Type is
@@ -46,7 +57,7 @@ func start(t testing.TB) nrf {
 func (n nrf) do(method, uri, body string, headers ...string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, uri, strings.NewReader(body))
 	switch method {
-	case "PUT":
+	case "PUT", "POST":
 		r.Header.Set("Content-Type", "application/json")
 	case "PATCH":
 		r.Header.Set("Content-Type", "application/json-patch+json")
@@ -151,7 +162,8 @@ func TestErrors(t *testing.T) {
 	expect(t, n.do("PUT", uri, nf(id, "SMF", `,"load":101`)), 400, "OPTIONAL_IE_INCORRECT")
 	expect(t, n.do("PUT", uri+"?a=1", nf(id, "SMF", "")), 400, "INVALID_QUERY_PARAM") // 29.500 §5.2.9
 	expect(t, n.do("PUT", uri, strings.Repeat(" ", 64<<10)+"{}"), 413, "")
-	expect(t, n.do("POST", uri, ""), 501, "") // until there are subscriptions
+	expect(t, n.do("POST", uri, ""), 405, "")
+	expect(t, n.do("HEAD", uri, ""), 501, "")
 	expect(t, n.do("PUT", base, ""), 405, "")
 	if len(n.store.All()) != 0 {
 		t.Error("something was stored")
@@ -288,7 +300,7 @@ func TestList(t *testing.T) {
 func TestOptions(t *testing.T) {
 	w := start(t).do("OPTIONS", base, "")
 	expect(t, w, 200, "")
-	if w.Body.String() != `{"supportedFeatures":"1"}` || w.Header().Get("Accept-Encoding") != "gzip" {
+	if w.Body.String() != `{"supportedFeatures":"5"}` || w.Header().Get("Accept-Encoding") != "gzip" {
 		t.Errorf("%v %s", w.Header(), w.Body)
 	}
 }
@@ -325,6 +337,44 @@ func TestSuspended(t *testing.T) {
 	})
 }
 
+// §5.2.2.5, §5.2.2.7, §6.1.3.4 and §6.1.3.5.
+func TestSubscriptions(t *testing.T) {
+	n := start(t)
+	const all = apiRoot + subscriptions
+	const body = `{"nfStatusNotificationUri":"http://192.0.2.9/notify","reqNfType":"AMF","subscrCond":{"nfType":"SMF"}}`
+	expect(t, n.do("POST", subscriptions, `{}`), 400, "MANDATORY_IE_MISSING")
+	expect(t, n.do("POST", subscriptions+"?a=1", body), 400, "INVALID_QUERY_PARAM")
+	// TS 29.571 §5.2.4.6: how a query parameter is named.
+	if p := object(t, n.do("POST", subscriptions+"?a=1", body))["invalidParams"].([]any)[0].(map[string]any)["param"]; p != "query: a" {
+		t.Error(p)
+	}
+	if p := object(t, n.do("GET", base+"?limit=x", ""))["invalidParams"].([]any)[0].(map[string]any)["param"]; p != "query: limit" {
+		t.Error(p)
+	}
+	expect(t, n.do("GET", subscriptions, ""), 405, "")
+	w := n.do("POST", subscriptions, body)
+	expect(t, w, 201, "")
+	sub := object(t, w)["subscriptionId"].(string)
+	if w.Header().Get("Location") != all+"/"+sub || w.Header().Get("Content-Type") != "application/json" {
+		t.Errorf("%v", w.Header())
+	}
+	one := subscriptions + "/" + sub
+	patch := func(d time.Duration) string {
+		return `[{"op":"replace","path":"/validityTime","value":"` + time.Now().Add(d).UTC().Format(time.RFC3339) + `"}]`
+	}
+	if w := n.do("PATCH", one, patch(time.Minute)); w.Code != 204 || w.Body.Len() != 0 {
+		t.Error(w.Code, w.Body)
+	}
+	w = n.do("PATCH", one, patch(2*time.Hour))
+	expect(t, w, 200, "")
+	if object(t, w)["validityTime"] == nil { // Open5GS needs it
+		t.Errorf("%s", w.Body)
+	}
+	expect(t, n.do("DELETE", one, ""), 204, "")
+	expect(t, n.do("DELETE", one, ""), 404, "SUBSCRIPTION_NOT_FOUND")
+	expect(t, n.do("PATCH", one, patch(time.Minute)), 404, "SUBSCRIPTION_NOT_FOUND")
+}
+
 // Whatever comes, the answer is a valid one and never our own failure.
 func FuzzService(f *testing.F) {
 	f.Add("PUT", "", "", []byte(nf(id, "SMF", "")))
@@ -335,13 +385,13 @@ func FuzzService(f *testing.F) {
 	f.Add("OPTIONS", "", "", []byte(nil))
 	n := start(f)
 	f.Fuzz(func(t *testing.T, method, query, match string, body []byte) {
-		for _, path := range []string{base, uri} {
+		for _, path := range []string{base, uri, subscriptions, subscriptions + "/x"} {
 			n.do("PUT", uri, nf(id, "SMF", `,"nfServices":[{"serviceInstanceId":"a","serviceName":"x","scheme":"http","nfServiceStatus":"REGISTERED","versions":[{"apiVersionInUri":"v1","apiFullVersion":"1.0.0"}]}]`))
 			r := httptest.NewRequest("GET", path, bytes.NewReader(body))
 			r.Method, r.URL.RawQuery = method, query
 			r.Header.Set("If-Match", match)
 			r.Header.Set("If-None-Match", match)
-			r.Header.Set("Content-Type", map[string]string{"PUT": "application/json", "PATCH": "application/json-patch+json"}[method])
+			r.Header.Set("Content-Type", map[string]string{"PUT": "application/json", "POST": "application/json", "PATCH": "application/json-patch+json"}[method])
 			w := httptest.NewRecorder()
 			n.ServeHTTP(w, r)
 			if w.Code >= 500 && w.Code != 501 {

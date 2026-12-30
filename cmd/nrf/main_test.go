@@ -30,7 +30,7 @@ func TestRun(t *testing.T) {
 	dir, management := t.TempDir(), freePort(t)
 	logFile := filepath.Join(dir, "log", "nrf.log")
 	text := strings.NewReplacer("192.0.2.10:7777", freePort(t), "127.0.0.1:8080", management,
-		`file: ""`, "file: "+logFile).Replace(string(b))
+		`file: ""`, "file: "+logFile, "/var/lib/vectorcore/nrf/nrf.json", filepath.Join(dir, "nrf.json")).Replace(string(b))
 	path := filepath.Join(dir, "nrf.yaml")
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		t.Fatal(err)

@@ -32,11 +32,14 @@ func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
 
 // Config is the configuration file.
 type Config struct {
-	Log             Log          `yaml:"log"`
-	ShutdownTimeout Duration     `yaml:"shutdown_timeout"`
-	SBI             SBI          `yaml:"sbi"`
-	NFManagement    NFManagement `yaml:"nf_management"`
-	Management      Management   `yaml:"management"`
+	Log             Log           `yaml:"log"`
+	NFInstanceID    *string       `yaml:"nf_instance_id"` // "": made once and kept in the state file
+	StateFile       string        `yaml:"state_file"`
+	ShutdownTimeout Duration      `yaml:"shutdown_timeout"`
+	SBI             SBI           `yaml:"sbi"`
+	NFManagement    NFManagement  `yaml:"nf_management"`
+	Subscriptions   Subscriptions `yaml:"subscriptions"`
+	Management      Management    `yaml:"management"`
 }
 
 // Log is the "log" section.
@@ -74,6 +77,19 @@ type NFManagement struct {
 	MaxJSONDepth       int      `yaml:"max_json_depth"`
 }
 
+// Subscriptions is the "subscriptions" section.
+type Subscriptions struct {
+	Validity      Duration `yaml:"validity"`
+	RestartGrace  Duration `yaml:"restart_grace"`
+	LoadChange    int      `yaml:"load_change"`
+	AllowAll      *bool    `yaml:"allow_all"`
+	Max           int      `yaml:"max"`
+	MaxBytes      int      `yaml:"max_bytes"`
+	NotifyTimeout Duration `yaml:"notify_timeout"`
+	RetryMax      Duration `yaml:"retry_max"`
+	PingInterval  Duration `yaml:"ping_interval"`
+}
+
 // PLMN is one PLMN of the network.
 type PLMN struct {
 	MCC string `yaml:"mcc"`
@@ -99,6 +115,9 @@ const (
 	maxPLMNs       = 100
 	maxTimeout     = Duration(24 * time.Hour)
 )
+
+// NfInstanceId, TS 29.571 §5.3.2.
+var uuid4 = regexp.MustCompile(`^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-4[0-9A-Fa-f]{3}-[89ABab][0-9A-Fa-f]{3}-[0-9A-Fa-f]{12}$`)
 
 // TS 29.571 §5.4.2.
 var mcc, mnc = regexp.MustCompile(`^[0-9]{3}$`), regexp.MustCompile(`^[0-9]{2,3}$`)
@@ -169,6 +188,12 @@ func (c *Config) validate() error {
 		add(`log.file must be a path, or "" for none`)
 	}
 	timeout("shutdown_timeout", c.ShutdownTimeout)
+	if c.NFInstanceID == nil || *c.NFInstanceID != "" && !uuid4.MatchString(*c.NFInstanceID) {
+		add(`nf_instance_id must be a UUID version 4, or "" to have one made`)
+	}
+	if c.StateFile == "" {
+		add("state_file must be a path")
+	}
 
 	listen("sbi.listen", c.SBI.Listen)
 	// TS 29.501 §4.4.1. A prefix would need a proxy that removes it.
@@ -213,6 +238,28 @@ func (c *Config) validate() error {
 	number("nf_management.max_services", int64(n.MaxServices), 1, 1000)
 	number("nf_management.max_patch_operations", int64(n.MaxPatchOperations), 1, 1000)
 	number("nf_management.max_json_depth", int64(n.MaxJSONDepth), 10, 100)
+
+	s := c.Subscriptions
+	timeout("subscriptions.validity", s.Validity)
+	if s.Validity > 0 && s.Validity < Duration(time.Minute) {
+		add("subscriptions.validity must be at least 1m")
+	}
+	timeout("subscriptions.restart_grace", s.RestartGrace)
+	number("subscriptions.load_change", int64(s.LoadChange), 1, 100)
+	if s.AllowAll == nil {
+		add("subscriptions.allow_all must be true or false")
+	}
+	number("subscriptions.max", int64(s.Max), 1, 1_000_000)
+	number("subscriptions.max_bytes", int64(s.MaxBytes), 1024, 1<<20)
+	timeout("subscriptions.notify_timeout", s.NotifyTimeout)
+	timeout("subscriptions.retry_max", s.RetryMax)
+	timeout("subscriptions.ping_interval", s.PingInterval)
+	if s.RetryMax > 0 && s.RetryMax < Duration(time.Second) {
+		add("subscriptions.retry_max must be at least 1s")
+	}
+	if s.PingInterval < Duration(time.Minute) { // TS 29.500 §5.2.6
+		add("subscriptions.ping_interval must be at least 60s")
+	}
 
 	listen("management.listen", c.Management.Listen)
 	timeout("management.read_timeout", c.Management.ReadTimeout)

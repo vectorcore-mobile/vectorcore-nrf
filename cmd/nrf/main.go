@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"vectorcore-nrf/internal/profile"
 	"vectorcore-nrf/internal/sbi"
 	"vectorcore-nrf/internal/store"
+	"vectorcore-nrf/internal/subs"
 )
 
 var (
@@ -110,11 +112,29 @@ func run(ctx context.Context, path string, debug bool) error {
 	}
 	seconds := func(d config.Duration) int { return int(time.Duration(d) / time.Second) }
 	events := make(chan store.Event, 1000)
-	instances := store.New(store.Config{
+	x := cfg.Subscriptions
+	var instances *store.Store
+	manager, err := subs.New(subs.Config{
+		APIRoot: cfg.SBI.APIRoot, PLMNs: plmns,
+		Validity: time.Duration(x.Validity), MaxSubscriptions: x.Max, MaxBytes: x.MaxBytes, MaxDepth: n.MaxJSONDepth, AllowAll: *x.AllowAll,
+		LoadChange: x.LoadChange, Grace: time.Duration(x.RestartGrace),
+		Timeout: time.Duration(x.NotifyTimeout), RetryMax: time.Duration(x.RetryMax), PingInterval: time.Duration(x.PingInterval),
+		StateFile: cfg.StateFile, InstanceID: strings.ToLower(*cfg.NFInstanceID),
+		Find: func(id string) (*profile.Profile, bool) {
+			i, ok := instances.Get(id)
+			return i.Profile, ok
+		},
+		Log: log})
+	if err != nil {
+		return err
+	}
+	defer manager.Close()
+	instances = store.New(store.Config{
 		Heartbeat: seconds(n.Heartbeat), MinHeartbeat: seconds(n.HeartbeatMin), MaxHeartbeat: seconds(n.HeartbeatMax),
 		Margin: time.Duration(n.HeartbeatMargin), RemoveAfter: time.Duration(n.SuspendedRemoval), PLMNs: plmns,
 		Profile: limits, MaxInstances: n.MaxInstances, MaxBytes: int(n.MaxAllProfiles),
 		OnEvent: func(e store.Event) {
+			manager.Event(e)
 			select {
 			case events <- e:
 			default: // only a line in the log is lost; the store must not wait for it
@@ -133,8 +153,8 @@ func run(ctx context.Context, path string, debug bool) error {
 	}()
 
 	bodies := &sbi.Bodies{Max: cfg.SBI.MaxBodyBytes, MaxTotal: cfg.SBI.MaxAllBodies}
-	router := sbi.NewRouter(nfm.API(nfm.Config{Store: instances, Bodies: bodies, Profile: limits, APIRoot: cfg.SBI.APIRoot, Log: log}))
-	sbiServer, err := sbi.Start(cfg.SBI.Listen, router, sbi.Limits{
+	router := sbi.NewRouter(nfm.API(nfm.Config{Store: instances, Subs: manager, Bodies: bodies, Profile: limits, APIRoot: cfg.SBI.APIRoot, Log: log}))
+	sbiServer, err := sbi.Start(cfg.SBI.Listen, "NRF-"+manager.InstanceID(), router, sbi.Limits{
 		MaxConnections: cfg.SBI.MaxConnections, MaxStreams: cfg.SBI.MaxStreams,
 		MaxHeaderBytes: cfg.SBI.MaxHeaderBytes, MaxBodyBytes: cfg.SBI.MaxBodyBytes,
 		ReadTimeout: time.Duration(cfg.SBI.ReadTimeout), WriteTimeout: time.Duration(cfg.SBI.WriteTimeout),
@@ -159,7 +179,7 @@ func run(ctx context.Context, path string, debug bool) error {
 	}
 	defer stop("management", mgmtServer.Stop)
 
-	log.Info("nrf started", "version", version, "sbi", sbiServer.Addr(), "management", mgmtServer.Addr())
+	log.Info("nrf started", "version", version, "id", manager.InstanceID(), "sbi", sbiServer.Addr(), "management", mgmtServer.Addr())
 	select {
 	case <-ctx.Done():
 		log.Info("nrf stopping")

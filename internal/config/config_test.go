@@ -65,11 +65,15 @@ func TestRefused(t *testing.T) {
 		{"API root of another scheme", "api_root: http:", "api_root: ftp:", "sbi.api_root"},
 		{"API root with a user", "api_root: http://", "api_root: http://a@", "sbi.api_root"},
 		{"all bodies less than one", "max_all_bodies_bytes: 67108864", "max_all_bodies_bytes: 1048575", "sbi.max_all_bodies_bytes"},
-		{"all profiles less than one", "max_all_profiles_bytes: 67108864", "max_all_profiles_bytes: 1048575", "nf_management.max_all_profiles_bytes"},
+		{"all profiles less than one", "max_all_profiles_bytes: 16777216", "max_all_profiles_bytes: 1048575", "nf_management.max_all_profiles_bytes"},
 		{"MCC", `mcc: "001"`, `mcc: "1"`, "nf_management.plmns"},
 		{"no PLMN", `[{mcc: "001", mnc: "01"}]`, "[]", "nf_management.plmns"},
 		{"part of a second", "heartbeat: 10s", "heartbeat: 10500ms", "whole seconds"},
 		{"heartbeat over its limit", "heartbeat: 10s", "heartbeat: 301s", "nf_management.heartbeat "},
+		{"instance ID of version 1", `nf_instance_id: ""`, "nf_instance_id: 4947a69a-f61b-1bc1-b9da-47c9c5d14b64", "nf_instance_id"},
+		{"PING too often", "ping_interval: 60s", "ping_interval: 59s", "subscriptions.ping_interval"},
+		{"short validity", "validity: 1h", "validity: 59s", "subscriptions.validity"},
+		{"load change", "load_change: 10 ", "load_change: 0 ", "subscriptions.load_change"},
 		{"second document", "\nmanagement:", "\n---\nmanagement:", "one YAML document"},
 	} {
 		text := strings.Replace(ok, tt.old, tt.new, 1)

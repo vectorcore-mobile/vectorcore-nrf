@@ -15,7 +15,7 @@ import (
 
 func TestServer(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
-	sbiServer, err := sbi.Start("127.0.0.1:0", sbi.NewRouter(), sbi.Limits{MaxConnections: 1, MaxStreams: 1, MaxHeaderBytes: 8192,
+	sbiServer, err := sbi.Start("127.0.0.1:0", "", sbi.NewRouter(), sbi.Limits{MaxConnections: 1, MaxStreams: 1, MaxHeaderBytes: 8192,
 		MaxBodyBytes: 1024, ReadTimeout: time.Second, WriteTimeout: time.Second, IdleTimeout: time.Second}, log)
 	if err != nil {
 		t.Fatal(err)

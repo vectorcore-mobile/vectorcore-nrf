@@ -35,8 +35,8 @@ type Server struct {
 	failed   chan error
 }
 
-// Start listens on addr and serves h.
-func Start(addr string, h http.Handler, l Limits, log *slog.Logger) (*Server, error) {
+// Start listens on addr and serves h. name is for the Server header.
+func Start(addr, name string, h http.Handler, l Limits, log *slog.Logger) (*Server, error) {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("sbi: %w", err)
@@ -47,7 +47,7 @@ func Start(addr string, h http.Handler, l Limits, log *slog.Logger) (*Server, er
 	var p http.Protocols
 	p.SetUnencryptedHTTP2(true)
 	s.http = &http.Server{
-		Handler:   s.count(limitBody(h, l.MaxBodyBytes), log),
+		Handler:   s.count(name, limitBody(h, l.MaxBodyBytes), log),
 		Protocols: &p,
 		// WriteByteTimeout: a peer that does not read must not hold the connection.
 		HTTP2:             &http.HTTP2Config{MaxConcurrentStreams: l.MaxStreams, WriteByteTimeout: l.WriteTimeout},
@@ -85,9 +85,12 @@ func (s *Server) Stop(ctx context.Context) error {
 
 // count counts the requests and logs them at debug level, without the query: it
 // can hold subscriber identities.
-func (s *Server) count(next http.Handler, log *slog.Logger) http.Handler {
+// count is for every request. TS 29.500 §6.10.8.2: an error answer should have a
+// Server header with the type and ID of the NF.
+func (s *Server) count(name string, next http.Handler, log *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.Counters.Requests.Add(1)
+		w.Header().Set("Server", name)
 		log.Debug("sbi request", "from", r.RemoteAddr, "method", r.Method, "path", r.URL.Path)
 		next.ServeHTTP(w, r)
 	})

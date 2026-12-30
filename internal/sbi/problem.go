@@ -25,7 +25,8 @@ func (p *Problem) Error() string {
 }
 
 // InvalidParam names one wrong attribute, header or query parameter. For an
-// attribute, Param is a JSON Pointer (TS 29.571 §5.2.4.6).
+// attribute, Param is a JSON Pointer, and otherwise "header: " or "query: " and
+// the name (TS 29.571 §5.2.4.6).
 type InvalidParam struct {
 	Param  string `json:"param"`
 	Reason string `json:"reason,omitempty"`

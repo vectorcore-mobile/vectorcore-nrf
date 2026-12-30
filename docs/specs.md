@@ -24,7 +24,8 @@ The 3GPP documents cite RFC 7230-7235, 7540 and 7807. RFC 9110-9113 and 9457 rep
 
 **This is what was read, not what is implemented.** Implemented so far: HTTP/2 only (29.500 §5.2.1),
 the general errors (29.500 §5.2.7.2), and of Nnrf_NFManagement the resources `nf-instances` and
-`nf-instances/{nfInstanceID}`. Subscriptions, notifications and discovery are not built yet.
+`nf-instances/{nfInstanceID}`, `subscriptions` and `subscriptions/{subscriptionID}` and the
+notifications. Discovery is not built yet.
 
 - **TS 29.510:** §5.1, §5.2.1, §5.2.2.1 to §5.2.2.5.2, §5.2.2.5.6, §5.2.2.6 to §5.2.2.9, §5.3.1 to
   §5.3.2.2.3; §6.1.1 to §6.1.3.5, §6.1.5, §6.1.6.2.2, .3, .5, .7 to .12, .16, .17, .19, .20, .25,
@@ -65,7 +66,7 @@ Not read yet: TS 29.510 §5.4 and §6.3, the rest of TS 33.501 §13 and RFC 7515
 | Errors are `application/problem+json` | 29.501 §4.8.2 |
 | Objects in a query are JSON; arrays of simple types are separated by commas that are not percent-encoded | 29.501 §5.3.13 |
 | Curly brackets in a query may arrive without percent-encoding | 29.500 §5.2.10.2 |
-| An error answer should have a `Server` header with the NF type and our instance ID. Not built yet | 29.500 §6.10.8.2 |
+| An error answer should have a `Server` header with the NF type and our instance ID | 29.500 §6.10.8.2 |
 | As a client (notifications): be able to test a connection with PING, at an interval that can be set and is 60 s or more | 29.500 §5.2.6 |
 
 ### Management
@@ -187,11 +188,38 @@ attribute. We refuse it with 400, the cause of table 5.2.7.2-1 and the place as 
   it is the same on all pages (§6.1.3.2.3.1 NOTE 2).
 - **GET** gives every profile to everyone, with its `allowed...` attributes: they are only kept out of
   notifications (§6.1.6.2.2). Without TLS client certificates we do not know who asks.
-- **OPTIONS** names the Service-Map feature. Inter-Plmn-Fqdn comes with the notifications.
+- **OPTIONS** names the features Service-Map and Inter-Plmn-Fqdn.
 - **gzip** is taken in requests. Answers are never compressed, although §6.1.2.2.3 says "should":
   Open5GS can send `Accept-Encoding: gzip`, but its client does not decompress (`lib/sbi/client.c`,
   `157f611`, read in code).
-- Not built: the `Server` header in error answers, redirects (307, 308).
+- Not built: redirects (307, 308).
+
+## How subscribers are told
+
+`internal/subs`, and `subscription.go` and `access.go` in `internal/profile`. All clauses are of
+TS 29.510 unless another document is named.
+
+- **Who may know of an NF** (§5.2.2.5.2): decided by the `allowed...` lists and the `req...` attributes.
+  A list of a service prevails over that of the NF (§6.1.6.2.3 NOTE 5). What the subscriber did not
+  tell counts as not allowed if there is a list for it. Without `reqPlmnList` it is in our PLMN. An NF
+  is visible if it or one of its services is allowed; services that are not are left out.
+- **Without `subscrCond`:** 403 unless the config allows it (§6.1.6.2.16 NOTE 1).
+- **Validity:** as asked, up to our limit; otherwise the limit.
+- **An NF that is there already** when a subscription is made is not notified: the text has events only
+  for changes.
+- **`NF_PROFILE_CHANGED`** has the whole `nfProfile`. With `NF_REMOVED` it has only the ID, type, status
+  and addresses the subscriber knew (§6.1.6.2.17 NOTE 3).
+- **`loadTimeStamp`** alone is no change, unless it is in `monitoredAttributes`. A change of nothing but
+  loads is told from a step we set (§6.1.6.2.16 NOTE 3); it is measured from what was told last.
+- **Several changes** while a subscriber is busy or away become one notification with the result. The
+  order between different NFs is kept as far as possible.
+- **Delivery:** tried again if there is no answer or the answer is 5xx or 429, until the subscription
+  ends. Another error is final. The text has no rule for this.
+- **After a restart** the subscriptions are back, and NFs that do not register again in time are
+  reported as `NF_DEREGISTERED`. NFs that come back unchanged are not reported. A notification that was
+  waiting when the NRF crashed is lost; at a crash the file can be one second old.
+- **Refused with 400:** the conditions `UPF_COND`, `NWDAF_COND`, `NEF_COND`, `DCCF_COND`, and
+  attributes of two conditions in one (they are "mutually exclusive").
 
 ## Choices where the text leaves room
 

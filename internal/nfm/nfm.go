@@ -1,5 +1,5 @@
 // Package nfm is the NF management service, Nnrf_NFManagement (TS 29.510 §5.2
-// and §6.1), for NF instances.
+// and §6.1).
 package nfm
 
 import (
@@ -18,11 +18,13 @@ import (
 	"vectorcore-nrf/internal/profile"
 	"vectorcore-nrf/internal/sbi"
 	"vectorcore-nrf/internal/store"
+	"vectorcore-nrf/internal/subs"
 )
 
 // Config sets up the service. Every field is required.
 type Config struct {
 	Store   *store.Store
+	Subs    *subs.Manager
 	Bodies  *sbi.Bodies
 	Profile profile.Limits
 	APIRoot string // the start of our URIs, without "/" at the end
@@ -33,11 +35,10 @@ type service struct{ Config }
 
 const base = "/nnrf-nfm/v1/nf-instances"
 
-// Features (§6.1.9), by bit. OPTIONS names those we have.
-const (
-	featureServiceMap = 1 << 0
-	features          = featureServiceMap
-)
+const subscriptions = "/nnrf-nfm/v1/subscriptions"
+
+// featureServiceMap is the first feature of §6.1.9.
+const featureServiceMap = 1 << 0
 
 // API returns the resources of §6.1.3.1.
 func API(c Config) sbi.API {
@@ -50,6 +51,9 @@ func API(c Config) sbi.API {
 		{Method: http.MethodPut, Path: one, Handler: s.put},
 		{Method: http.MethodPatch, Path: one, Handler: s.patch},
 		{Method: http.MethodDelete, Path: one, Handler: s.remove},
+		{Method: http.MethodPost, Path: "/subscriptions", Handler: s.subscribe},
+		{Method: http.MethodPatch, Path: "/subscriptions/{subscriptionID}", Handler: s.extend},
+		{Method: http.MethodDelete, Path: "/subscriptions/{subscriptionID}", Handler: s.unsubscribe},
 	}}
 }
 
@@ -80,7 +84,7 @@ func noQuery(w http.ResponseWriter, r *http.Request) bool {
 	p := sbi.Problem{Status: http.StatusBadRequest, Cause: "INVALID_QUERY_PARAM", Detail: "this method has no query parameters"}
 	for k := range r.URL.Query() {
 		if len(p.InvalidParams) < 10 {
-			p.InvalidParams = append(p.InvalidParams, sbi.InvalidParam{Param: k})
+			p.InvalidParams = append(p.InvalidParams, sbi.InvalidParam{Param: "query: " + k})
 		}
 	}
 	sbi.WriteProblem(w, p)
@@ -193,7 +197,7 @@ func (s service) options(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Accept-Encoding", "gzip") // in requests: TS 29.500 §6.9.2.1
-	write(w, http.StatusOK, "application/json", "", fmt.Appendf(nil, `{"supportedFeatures":"%x"}`, features))
+	write(w, http.StatusOK, "application/json", "", []byte(`{"supportedFeatures":"`+subs.NRFFeatures+`"}`))
 }
 
 // query is the parameters of a GET.
@@ -214,7 +218,7 @@ func readQuery(r *http.Request) *query {
 func (q *query) refuse(name, reason string) {
 	if q.wrong == nil {
 		q.wrong = &sbi.Problem{Status: http.StatusBadRequest, Cause: "OPTIONAL_QUERY_PARAM_INCORRECT",
-			InvalidParams: []sbi.InvalidParam{{Param: name, Reason: reason}}}
+			InvalidParams: []sbi.InvalidParam{{Param: "query: " + name, Reason: reason}}}
 	}
 }
 

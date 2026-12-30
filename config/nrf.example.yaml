@@ -4,6 +4,10 @@
 log:
   level: info              # debug, info, warn, error; debug adds a line for each request
   file: ""                 # path of a log file (JSON lines), or "" for standard error (the journal)
+nf_instance_id: ""         # of this NRF, a UUID version 4; "": made once and kept in the state file
+# The subscriptions, and what the subscribers were told, for the time after a restart.
+# Its directory must be there and writable. Only one NRF can use it.
+state_file: /var/lib/vectorcore/nrf/nrf.json
 shutdown_timeout: 5s       # how long requests in progress may take to finish at a stop
 
 # The service based interface: where the other NFs reach the NRF. HTTP/2 without TLS,
@@ -36,10 +40,22 @@ nf_management:
   # All profiles together, as text. In memory a profile made to waste space takes up to
   # about 50 times its text, an ordinary one about 12 times. Lower this if the machine
   # has little memory.
-  max_all_profiles_bytes: 67108864
+  max_all_profiles_bytes: 16777216
   max_services: 100        # in one profile, 1-1000
   max_patch_operations: 100 # in one PATCH, 1-1000
   max_json_depth: 32       # objects and arrays inside each other, 10-100
+
+# The NFs that want to be told about others. The NRF sends to the URI an NF gave it.
+subscriptions:
+  validity: 1h             # what an NF gets, and the most it can ask for; from 1m
+  restart_grace: 60s       # NFs not back this long (and one heartbeat) after a restart are reported gone
+  load_change: 10          # percent points a load must change to be told, 1-100
+  allow_all: false         # subscriptions without a condition, to every NF: much traffic
+  max: 10000               # more are refused
+  max_bytes: 16384         # of one subscription, 1024-1048576
+  notify_timeout: 5s       # for one notification
+  retry_max: 30s           # a subscriber that does not answer is tried again after 1s, 2s, 4s up to this
+  ping_interval: 60s       # tests a silent connection with a PING; at least 60s (TS 29.500)
 
 # The management API and Prometheus metrics, for the operator. There is no login: keep
 # it on the local machine or a trusted network.
