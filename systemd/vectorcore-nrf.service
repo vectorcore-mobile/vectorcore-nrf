@@ -1,0 +1,31 @@
+# Example unit for the NRF. Install the binary as /opt/vectorcore/bin/nrf and the
+# config as /opt/vectorcore/etc/nrf.yaml (readable by all: it holds no secrets).
+[Unit]
+Description=VectorCore NRF
+Documentation=https://github.com/vectorcore-mobile/vectorcore-nrf
+# sbi.listen must exist before we start.
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/opt/vectorcore/bin/nrf -c /opt/vectorcore/etc/nrf.yaml
+# A user of its own, made by systemd, without privileges (the ports are above 1024).
+DynamicUser=yes
+AmbientCapabilities=
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# /var/lib/vectorcore/nrf, for the state file, and /var/log/vectorcore/nrf, for
+# log.file. Directories of our own: other VectorCore programs can use the parents.
+StateDirectory=vectorcore/nrf
+StateDirectoryMode=0750
+LogsDirectory=vectorcore/nrf
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
