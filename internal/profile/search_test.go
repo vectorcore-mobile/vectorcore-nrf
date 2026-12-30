@@ -143,14 +143,14 @@ func TestSearchMatches(t *testing.T) {
 		{"SMF", "service-names=nsmf-pdusession", plmn, "service-names"},
 		{"SMF", "service-names=nsmf-pdusession", services(`"nfServiceStatus":"SUSPENDED"`), "nfServiceStatus"},
 		{"SMF", "", services(`"nfServiceStatus":"SUSPENDED"`), ""},
-		{"SMF", "service-names=nsmf-pdusession", services(`"allowedNfTypes":["PCF"]`), "allowed..."},
-		{"SMF", "", services(`"x":1`) + `,"allowedNfTypes":["PCF"]`, "allowed..."},
+		{"SMF", "service-names=nsmf-pdusession", services(`"allowedNfTypes":["PCF"]`), "allowedNfTypes"},
+		{"SMF", "", services(`"x":1`) + `,"allowedNfTypes":["PCF"]`, "allowedNfTypes"},
 		{"SMF", "", services(`"allowedNfTypes":["AMF"]`) + `,"allowedNfTypes":["PCF"]`, ""}, // the service prevails
-		{"SMF", "", plmn + `,"allowedNssais":[{"sst":1}]`, "allowed..."},                    // NOTE 12: not told
+		{"SMF", "", plmn + `,"allowedNssais":[{"sst":1}]`, "allowedNssais"},                 // NOTE 12: not told
 		{"SMF", `requester-snssais=[{"sst":1}]`, plmn + `,"allowedNssais":[{"sst":1}]`, ""},
 		{"SMF", `requester-nf-instance-fqdn=a.example`, plmn + `,"allowedNfDomains":[".*\\.example"]`, ""},
 		// "shall be ignored" if the requester is of another PLMN.
-		{"SMF", `requester-nf-instance-fqdn=a.example&requester-plmn-list=[{"mcc":"999","mnc":"70"}]`, plmn + `,"allowedPlmns":[{"mcc":"999","mnc":"70"}],"allowedNfDomains":[".*\\.example"]`, "allowed..."},
+		{"SMF", `requester-nf-instance-fqdn=a.example&requester-plmn-list=[{"mcc":"999","mnc":"70"}]`, plmn + `,"allowedPlmns":[{"mcc":"999","mnc":"70"}],"allowedNfDomains":[".*\\.example"]`, "allowedNfDomains"},
 		{"SMF", `requester-plmn-list=[{"mcc":"999","mnc":"70"}]`, plmn + `,"allowedPlmns":[{"mcc":"999","mnc":"70"}]`, ""},
 		{"SMF", "service-names=nsmf-pdusession&supported-features=5", services(`"supportedFeatures":"1f"`), ""},
 		{"SMF", "service-names=nsmf-pdusession&supported-features=105", services(`"supportedFeatures":"1f"`), "required-features"},
@@ -163,6 +163,9 @@ func TestSearchMatches(t *testing.T) {
 		{"SMF", "service-names=nsmf-pdusession&exclude-nfserviceset-list=s1", services(`"nfServiceSetIdList":["s1"]`), "exclude-nfserviceset-list"},
 		{"SMF", `service-names=nsmf-pdusession&exclude-nfservinst-list=[{"serviceInstanceId":"a","nfInstanceId":"` + id + `"}]`, services(`"x":1`), "exclude-nfservinst-list"},
 		{"SMF", `service-names=nsmf-pdusession&exclude-nfservinst-list=[{"serviceInstanceId":"a","nfInstanceId":"5947a69a-f61b-4bc1-b9da-47c9c5d14b64"}]`, services(`"x":1`), ""},
+
+		{"SMF", `requester-plmn-list=[{"mcc":"999","mnc":"70"}]`, plmn + `,"allowedPlmns":[{"mcc":"999","mnc":"71"}]`, "allowedPlmns"},
+		{"SMF", `requester-snpn-list=[{"mcc":"999","mnc":"70","nid":"00000000001"}]`, plmn, "allowedSnpns"},
 
 		// S-NSSAIs: NOTE 10, §6.1.6.2.2, .3, .12.
 		{"PCF", `snssais=[{"sst":1}]`, `"nfType":"PCF"`, ""},
@@ -340,6 +343,18 @@ func TestCommas(t *testing.T) {
 	s, err := ParseSearch("target-nf-type=SMF&requester-nf-type=AMF&service-names=a,b%2Cc&nsi-list=a%2Cb,c+d", ours)
 	if err != nil || strings.Join(s.services, "|") != "a|b,c" || strings.Join(s.nsis, "|") != "a,b|c d" {
 		t.Error(s, err)
+	}
+}
+
+func TestRefusedAndUnreadable(t *testing.T) {
+	p := parsed(t, with(`"allowedNfDomains":["(?=x)y"],"nfServices":[`+service(`"serviceInstanceId":"a"`)+`,`+
+		service(`"serviceInstanceId":"b","serviceName":"x","allowedNfDomains":[".*"]`)+`]`))
+	s := search(t, "SMF", "requester-nf-instance-fqdn=a.example", "service-names=nsmf-pdusession")
+	if got := strings.Join(s.Refused(p), "|"); got != "allowedNfDomains|service-names" {
+		t.Error(got)
+	}
+	if got := p.Unreadable(); len(got) != 1 || got[0] != "(?=x)y" {
+		t.Error(got)
 	}
 }
 

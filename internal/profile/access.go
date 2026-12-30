@@ -19,10 +19,13 @@ type Requester struct {
 	SNPNs   []PLMN
 }
 
-// Allows tells if r may know of the NF, or of a service if s is not nil, by the
-// "allowed..." attributes. What r did not tell counts as not allowed if there is
+// Allows tells if r may know of the NF, or of a service if s is not nil.
+func (p *Profile) Allows(r *Requester, s *Service) bool { return p.refusal(r, s) == "" }
+
+// refusal returns the "allowed..." attribute because of which r may not know of
+// the NF, or of a service if s is not nil, or "". What r did not tell counts as not allowed if there is
 // a restriction on it (§6.1.6.2.16 NOTE 2).
-func (p *Profile) Allows(r *Requester, s *Service) bool {
+func (p *Profile) refusal(r *Requester, s *Service) string {
 	a := p.Allowed
 	if s != nil {
 		// §6.1.6.2.3 NOTE 5: the list of the service prevails; without one that of the
@@ -34,12 +37,12 @@ func (p *Profile) Allows(r *Requester, s *Service) bool {
 		a.SNSSAIs = prevail(s.Allowed.SNSSAIs, a.SNSSAIs)
 	}
 	if a.NFTypes != nil && !slices.Contains(a.NFTypes, r.NFType) {
-		return false
+		return "allowedNfTypes"
 	}
 	if a.NFDomains != nil && (r.FQDN == "" || !slices.ContainsFunc(a.NFDomains, func(d Pattern) bool {
 		return d.Match(r.FQDN) || d.Match(strings.ToLower(r.FQDN))
 	})) {
-		return false
+		return "allowedNfDomains"
 	}
 	// §6.1.6.2.3, allowedPlmns: "the PLMN ID(s) registered in the NF Profile shall
 	// be considered to be allowed". allowedSnpns: without it "no SNPN, other than
@@ -47,14 +50,37 @@ func (p *Profile) Allows(r *Requester, s *Service) bool {
 	plmn := (len(r.PLMNs) > 0 || len(r.SNPNs) == 0) && (a.PLMNs == nil || overlap(a.PLMNs, r.PLMNs) || overlap(p.PLMNs, r.PLMNs))
 	snpn := overlap(a.SNPNs, r.SNPNs) || overlap(p.SNPNs, r.SNPNs)
 	if !plmn && !snpn {
-		return false
+		if len(r.PLMNs) == 0 {
+			return "allowedSnpns"
+		}
+		return "allowedPlmns"
 	}
-	return a.SNSSAIs == nil || slices.ContainsFunc(a.SNSSAIs, func(x SNSSAI) bool {
+	if a.SNSSAIs == nil || slices.ContainsFunc(a.SNSSAIs, func(x SNSSAI) bool {
 		return slices.ContainsFunc(r.SNSSAIs, x.Overlaps) || slices.ContainsFunc(r.PerPLMN, func(q PLMNSNSSAIs) bool {
 			return (a.PLMNs == nil || slices.Contains(a.PLMNs, q.PLMN) || slices.Contains(p.PLMNs, q.PLMN)) &&
 				slices.ContainsFunc(q.SNSSAIs, x.Overlaps)
 		})
-	})
+	}) {
+		return ""
+	}
+	return "allowedNssais"
+}
+
+// Unreadable returns the patterns in allowedNfDomains that Go cannot read. They
+// match nothing, so nobody is allowed by them.
+func (p *Profile) Unreadable() (list []string) {
+	add := func(ds []Pattern) {
+		for _, d := range ds {
+			if !d.Known() {
+				list = append(list, d.Source)
+			}
+		}
+	}
+	add(p.Allowed.NFDomains)
+	for _, s := range p.Services {
+		add(s.Allowed.NFDomains)
+	}
+	return list
 }
 
 // VisibleTo tells if r may know of the NF: the NF as a whole, or one of its

@@ -350,7 +350,8 @@ type Match struct {
 }
 
 // Match tells if an NF is an answer. If not, why is what does not fit, for an
-// operator: the name of a parameter, "nfStatus" or "allowed...".
+// operator: the name of a parameter or of an attribute, such as "nfStatus" or
+// "allowedNfTypes".
 func (s *Search) Match(p *Profile, role Role) (m *Match, why string) {
 	ids := func(list []string, id string) bool {
 		return anyOf(list, func(x string) bool { return strings.EqualFold(x, id) })
@@ -419,10 +420,21 @@ func (s *Search) Match(p *Profile, role Role) (m *Match, why string) {
 		return nil, why
 	case s.serviceSetID != "":
 		return nil, "target-nf-service-set-id"
-	case !p.Allows(&s.Requester, nil):
-		return nil, "allowed..."
+	}
+	if why = p.refusal(&s.Requester, nil); why != "" {
+		return nil, why
 	}
 	return m, ""
+}
+
+// Refused tells for each service of an NF, in their order, why it is not
+// returned, as Match does for the NF; "" if it is, provided that the NF is.
+func (s *Search) Refused(p *Profile) []string {
+	out := make([]string, len(p.Services))
+	for i := range p.Services {
+		out[i] = s.matchService(p, &p.Services[i])
+	}
+	return out
 }
 
 func (s *Search) matchService(p *Profile, x *Service) (why string) {
@@ -445,8 +457,9 @@ func (s *Search) matchService(p *Profile, x *Service) (why string) {
 		return "snssais"
 	case s.perPLMN != nil && (x.SNSSAIs != nil || x.PerPLMN != nil) && !servesInPLMN(s.perPLMN, x.SNSSAIs, x.PerPLMN, p.PLMNs):
 		return "plmn-specific-snssai-list"
-	case !p.Allows(&s.Requester, x):
-		return "allowed..."
+	}
+	if why = p.refusal(&s.Requester, x); why != "" {
+		return why
 	}
 	if s.features != nil {
 		have, _ := x.doc.(map[string]any)["supportedFeatures"].(string)

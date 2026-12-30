@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"vectorcore-nrf/internal/jsondoc"
 	"vectorcore-nrf/internal/profile"
@@ -37,8 +38,15 @@ type Service struct {
 	Config
 	left left
 
+	Counters Counters
+
 	mu     sync.Mutex
 	warned map[string]bool // parameters we logged as not supported
+}
+
+// Counters are totals since start.
+type Counters struct {
+	Found, Empty, Refused atomic.Uint64 // answers with NFs, without, and errors
 }
 
 // New makes the service.
@@ -123,35 +131,45 @@ type found struct {
 
 // Find returns the matches, the best first, and what preferredSearch says.
 func (s *Service) Find(q *profile.Search) (list []*profile.Match, preferred map[string]any) {
+	list, preferred, _ = s.find(q, func(*profile.Profile, string) {})
+	return list, preferred
+}
+
+// find is Find that also tells reject of every other NF, and why.
+func (s *Service) find(q *profile.Search, reject func(p *profile.Profile, why string)) (list []*profile.Match, preferred map[string]any, role profile.Role) {
 	all := s.All()
-	role := profile.Serving
 	if q.GUAMI != nil {
 		role = s.role(*q.GUAMI, all)
 	}
 	var fs []found
 	ids, tais, localities := 0, 0, 0
 	for _, i := range all {
-		m, _ := q.Match(i.Profile, role)
+		m, why := q.Match(i.Profile, role)
 		if m == nil {
+			reject(i.Profile, why)
 			continue
 		}
 		f := found{Match: m}
 		f.id, f.tai, f.locality = q.Prefers(m)
 		fs = append(fs, f)
 	}
-	keep := func(n *int, is func(found) bool) {
-		some := slices.ContainsFunc(fs, is)
-		if some {
-			fs = slices.DeleteFunc(fs, func(f found) bool { return !is(f) })
+	keep := func(n *int, why string, is func(found) bool) {
+		if slices.ContainsFunc(fs, is) {
+			fs = slices.DeleteFunc(fs, func(f found) bool {
+				if !is(f) {
+					reject(f.Profile, why)
+				}
+				return !is(f)
+			})
 			*n = len(fs)
 		}
 	}
 	// NOTE 8: if preferred instances match "the NRF shall return the corresponding
 	// NF profiles; otherwise [...] a list of candidate NF profiles".
-	keep(&ids, func(f found) bool { return f.id })
+	keep(&ids, "preferred-nf-instances", func(f found) bool { return f.id })
 	// "or the NRF shall return NF profiles not matching the TAI if no NF profile is
 	// found matching the TAI".
-	keep(&tais, func(f found) bool { return f.tai })
+	keep(&tais, "preferred-tai", func(f found) bool { return f.tai })
 	// The order has no meaning in the text, but it decides who is left out by a
 	// limit: first the preferred locality, then the lowest priority value and load.
 	// By the ID in the end, so that the same answer has the same entity tag.
@@ -174,7 +192,7 @@ func (s *Service) Find(q *profile.Search) (list []*profile.Match, preferred map[
 		preferred["preferredLocalityMatchInd"] = localities > 0
 		preferred["otherLocalityInd"] = localities < len(fs)
 	}
-	return list, preferred
+	return list, preferred, role
 }
 
 func compareBool(a, b bool) int {
@@ -208,6 +226,7 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) {
 		if !errors.As(err, &p) {
 			p = &sbi.Problem{Status: http.StatusInternalServerError, Cause: "SYSTEM_FAILURE"}
 		}
+		s.Counters.Refused.Add(1)
 		sbi.WriteProblem(w, *p)
 		return
 	}
@@ -218,6 +237,11 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) {
 		s.Log.Error("discovery failed", "err", err)
 		sbi.WriteProblem(w, sbi.Problem{Status: http.StatusInternalServerError, Cause: "SYSTEM_FAILURE"})
 		return
+	}
+	if len(list) > 0 {
+		s.Counters.Found.Add(1)
+	} else {
+		s.Counters.Empty.Add(1)
 	}
 	s.Log.Debug("discovery", "requester", q.Requester.NFType, "target", q.Target, "found", len(list), "returned", n)
 	hash := sha256.Sum256(body)
