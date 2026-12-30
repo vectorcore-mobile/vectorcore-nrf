@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -207,20 +206,6 @@ func callback(a at, v any) string {
 	return s
 }
 
-// features reads SupportedFeatures (TS 29.571 §5.2.2). It returns the first four.
-func features(a at, v any) uint64 {
-	s, ok := v.(string)
-	if !ok || strings.Trim(s, "0123456789abcdefABCDEF") != "" {
-		a.bad("must be hexadecimal")
-		return 0
-	}
-	if s == "" {
-		return 0
-	}
-	n, _ := strconv.ParseUint(s[len(s)-1:], 16, 8)
-	return n
-}
-
 // ParseSubscription reads the body of a subscription request. own is the PLMNs
 // of the NRF. The error is a *sbi.Problem.
 func ParseSubscription(b []byte, maxDepth int, own []PLMN) (*Subscription, error) {
@@ -236,12 +221,11 @@ func ParseSubscription(b []byte, maxDepth int, own []PLMN) (*Subscription, error
 	o := object{at{c, "", true}, doc}
 	s := &Subscription{doc: doc}
 	s.URI = required(o, "nfStatusNotificationUri", callback)
-	optional(o, "reqNfInstanceId", uuid4)
 	s.Cond = optional(o, "subscrCond", readCond)
 	s.Validity = present(o, "validityTime", dateTime)
 	s.Events = optional(o, "reqNotifEvents", list(text))
 	s.Requester = Requester{
-		NFType: optional(o, "reqNfType", text), FQDN: optional(o, "reqNfFqdn", fqdn),
+		ID: strings.ToLower(optional(o, "reqNfInstanceId", uuid4)), NFType: optional(o, "reqNfType", text), FQDN: optional(o, "reqNfFqdn", fqdn),
 		SNSSAIs: optional(o, "reqSnssais", list(readSNSSAI)), PerPLMN: optional(o, "reqPerPlmnSnssais", list(readPLMNSNSSAIs)),
 		PLMNs: optional(o, "reqPlmnList", list(readPLMN)), SNPNs: optional(o, "reqSnpnList", list(readSNPN)),
 	}
@@ -259,7 +243,7 @@ func ParseSubscription(b []byte, maxDepth int, own []PLMN) (*Subscription, error
 	s.servingScope = optional(o, "servingScope", list(text))
 	s.onboarding = present(o, "onboardingCapability", boolean)
 	f := optional(o, "requesterFeatures", features)
-	s.ServiceMap, s.InterPLMNFQDN = f&1 != 0, f&4 != 0
+	s.ServiceMap, s.InterPLMNFQDN = supports(f, "1"), supports(f, "4") // §6.1.9
 	optional(o, "notifCondition", func(a at, v any) (none struct{}) {
 		if o, ok := readObject(a, v); ok {
 			s.monitored = optional(o, "monitoredAttributes", list(pointer))
@@ -327,38 +311,22 @@ func (s *Subscription) matches(p *Profile) bool {
 	return (s.servingScope == nil || overlap(s.servingScope, p.ServingScope)) && (s.onboarding == nil || *s.onboarding == p.Onboarding)
 }
 
-// hidden are never in a notification (§6.1.6.2.2, §6.1.6.2.3).
-var hidden = []string{"allowedPlmns", "allowedSnpns", "allowedNfTypes", "allowedNfDomains", "allowedNssais"}
-
 // View returns the profile as the subscriber may see it.
 func (s *Subscription) View(p *Profile) map[string]any {
-	drop := func(m map[string]any) map[string]any {
-		m = maps.Clone(m)
-		for _, k := range hidden {
-			delete(m, k)
-		}
+	inter := func(doc map[string]any) {
 		if !s.InterPLMNFQDN { // §6.1.9
-			delete(m, "interPlmnFqdn")
-		}
-		return m
-	}
-	doc := drop(p.doc)
-	delete(doc, "nfServices")
-	delete(doc, "nfServiceList")
-	inMap, inList := map[string]any{}, []any{}
-	for _, x := range p.Services {
-		if p.Allows(&s.Requester, &x) {
-			v := drop(x.doc.(map[string]any))
-			inMap[x.ID], inList = v, append(inList, v)
+			delete(doc, "interPlmnFqdn")
 		}
 	}
-	switch {
-	case len(inList) == 0:
-	case s.ServiceMap: // §6.1.6.2.16 NOTE 6
-		doc["nfServiceList"] = inMap
-	default:
-		doc["nfServices"] = inList
+	var services []*Service
+	for i := range p.Services {
+		if p.Allows(&s.Requester, &p.Services[i]) {
+			services = append(services, &p.Services[i])
+		}
 	}
+	// §6.1.6.2.16 NOTE 6: the form of the services.
+	doc := p.view(&s.Requester, services, s.ServiceMap, func(doc map[string]any, _ *Service) { inter(doc) })
+	inter(doc)
 	return doc
 }
 

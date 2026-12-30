@@ -240,6 +240,7 @@ type UserInfo struct {
 	RoutingIndicators []string
 	DNNs              []string
 	DataSets          []string
+	SharedData        bool // has sharedDataIdRanges
 }
 
 func readUserInfo(a at, v any) (i UserInfo) {
@@ -250,6 +251,7 @@ func readUserInfo(a at, v any) (i UserInfo) {
 		i.ExternalGroups = optional(o, "externalGroupIdentifiersRanges", list(readRange(digits)))
 		i.RoutingIndicators = optional(o, "routingIndicators", list(routingInd))
 		i.DNNs = optional(o, "dnnList", list(text))
+		i.SharedData = o.m["sharedDataIdRanges"] != nil
 		i.DataSets = optional(o, "supportedDataSets", list(text))
 	}
 	return i

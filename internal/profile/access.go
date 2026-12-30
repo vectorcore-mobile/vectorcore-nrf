@@ -1,6 +1,7 @@
 package profile
 
 import (
+	"maps"
 	"slices"
 	"strings"
 )
@@ -9,6 +10,7 @@ import (
 // subscription (TS 29.510 §6.1.6.2.16), or the requester-... parameters of a
 // discovery.
 type Requester struct {
+	ID      string // in lower case; "" is not known
 	NFType  string // "" is not known
 	FQDN    string
 	SNSSAIs []SNSSAI
@@ -81,13 +83,7 @@ func (s SNSSAI) Overlaps(t SNSSAI) bool {
 }
 
 func (s SNSSAI) covers(t SNSSAI) bool {
-	sd := func(x string) string {
-		if x == noSD {
-			return ""
-		}
-		return x
-	}
-	if sd(s.SD) == sd(t.SD) || s.WildcardSD {
+	if plain(s.SD) == plain(t.SD) || s.WildcardSD {
 		return true
 	}
 	return slices.ContainsFunc(s.SDRanges, func(r SDRange) bool {
@@ -109,4 +105,53 @@ func (p *Profile) supports(s SNSSAI) bool {
 		return slices.ContainsFunc(p.PerPLMN, func(x PLMNSNSSAIs) bool { return slices.ContainsFunc(x.SNSSAIs, s.Overlaps) })
 	}
 	return p.SNSSAIs == nil || slices.ContainsFunc(p.SNSSAIs, s.Overlaps)
+}
+
+// hidden are never shown to a consumer: "shall not be included in profile change
+// notifications" (§6.1.6.2.2, §6.1.6.2.3), and not in the types of a discovery
+// (§6.2.6.2.3, §6.2.6.2.4).
+var hidden = []string{"allowedPlmns", "allowedSnpns", "allowedNfTypes", "allowedNfDomains", "allowedNssais"}
+
+// view returns the profile for a consumer, with these services. more changes
+// each service further.
+func (p *Profile) view(r *Requester, services []*Service, serviceMap bool, more func(map[string]any, *Service)) map[string]any {
+	drop := func(m map[string]any) map[string]any {
+		m = maps.Clone(m)
+		for _, k := range hidden {
+			delete(m, k)
+		}
+		return m
+	}
+	doc := drop(p.doc)
+	delete(doc, "nfServices")
+	delete(doc, "nfServiceList")
+	inMap, inList := map[string]any{}, []any{}
+	for _, x := range services {
+		v := drop(x.doc.(map[string]any))
+		// "this IE should only contain the key-value pair of the map matching" the
+		// consumer.
+		only(v, "allowedOperationsPerNfType", r.NFType)
+		only(v, "allowedOperationsPerNfInstance", r.ID)
+		more(v, x)
+		inMap[x.ID], inList = v, append(inList, v)
+	}
+	switch {
+	case len(inList) == 0:
+	case serviceMap:
+		doc["nfServiceList"] = inMap
+	default:
+		doc["nfServices"] = inList
+	}
+	return doc
+}
+
+// only leaves one entry of a map, or none of the map.
+func only(doc map[string]any, name, key string) {
+	m, _ := doc[name].(map[string]any)
+	delete(doc, name)
+	for k, v := range m {
+		if key != "" && strings.EqualFold(k, key) {
+			doc[name] = map[string]any{k: v}
+		}
+	}
 }
