@@ -40,7 +40,7 @@ the general errors 400 `INVALID_API`, 404, 405, 413 and 501 (29.500 §5.2.7.2).
 Read for step 2 and before subscriptions and discovery (long paragraphs in part):
 
 - **TS 29.510:** §6.1.6.2.44, .54, .55, .60, .64, .67 to .70, .83, .100, .101; more of §6.2.9
-- **TS 29.500:** §5.2.1, §5.2.6, §5.3, §6.10.8.1
+- **TS 29.500:** §5.2.1, §5.2.6, §5.3, §6.10.8.2
 - **TS 29.571:** §5.4.4.3
 - **TS 23.501:** §6.3.1, §6.3.1.0, §6.3.2, §6.3.4, §6.3.5, §6.3.7.1, §6.3.8, §6.3.9; §6.2.6.2 on ranges and groups
 - **TS 23.003:** §2.2A, §2.10.1, §9.1, §9.1.1, §9.1.2, §19.4.2.3, §28.4.2, §28.12, §28.13
@@ -63,7 +63,7 @@ Not read yet: TS 29.510 §5.4 and §6.3, the rest of TS 33.501 §13 and RFC 7515
 | Errors are `application/problem+json` | 29.501 §4.8.2 |
 | Objects in a query are JSON; arrays of simple types are separated by commas that are not percent-encoded | 29.501 §5.3.13 |
 | Curly brackets in a query may arrive without percent-encoding | 29.500 §5.2.10.2 |
-| An error answer should have a `Server` header with the NF type and our instance ID. Not built yet | 29.500 §6.10.8.1 |
+| An error answer should have a `Server` header with the NF type and our instance ID. Not built yet | 29.500 §6.10.8.2 |
 | As a client (notifications): be able to test a connection with PING, at an interval that can be set and is 60 s or more | 29.500 §5.2.6 |
 
 ### Management
