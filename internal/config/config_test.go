@@ -1,0 +1,95 @@
+package config
+
+import (
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+const example = "../../config/nrf.example.yaml"
+
+func read(t testing.TB) string {
+	b, err := os.ReadFile(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestExample(t *testing.T) {
+	c, err := Load(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.SBI.Listen != "192.0.2.10:7777" || time.Duration(c.SBI.IdleTimeout) != 5*time.Minute || *c.Log.File != "" {
+		t.Errorf("%+v", c)
+	}
+}
+
+// Every setting is required: leaving out any one line of the example is an error.
+func TestEverySettingIsRequired(t *testing.T) {
+	lines := strings.Split(read(t), "\n")
+	n := 0
+	for i, l := range lines {
+		s := strings.TrimSpace(l)
+		if s == "" || s[0] == '#' || strings.HasSuffix(s, ":") {
+			continue
+		}
+		n++
+		without := strings.Join(append(append([]string{}, lines[:i]...), lines[i+1:]...), "\n")
+		name := strings.Split(s, ":")[0]
+		if _, err := Parse([]byte(without)); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("without %q: %v", s, err)
+		}
+	}
+	if n < 15 {
+		t.Errorf("only %d settings found", n)
+	}
+}
+
+func TestRefused(t *testing.T) {
+	ok := read(t)
+	for _, tt := range []struct{ name, old, new, want string }{
+		{"unknown setting", "shutdown_timeout:", "shutdown_timeouts:", "not found"},
+		{"level", "level: info", "level: loud", "log.level"},
+		{"host name", "192.0.2.10:7777", "nrf.example:7777", "sbi.listen"},
+		{"port 0", "192.0.2.10:7777", "192.0.2.10:0", "port 0"},
+		{"no port", "127.0.0.1:8080", "127.0.0.1", "management.listen"},
+		{"no unit", "idle_timeout: 5m", "idle_timeout: 5", "missing unit"},
+		{"zero time", "idle_timeout: 5m", "idle_timeout: 0s", "sbi.idle_timeout"},
+		{"negative time", "idle_timeout: 60s", "idle_timeout: -1s", "management.idle_timeout"},
+		{"below limit", "max_connections: 1000 ", "max_connections: 0 ", "sbi.max_connections"},
+		{"above limit", "max_body_bytes: 1048576", "max_body_bytes: 67108865", "sbi.max_body_bytes"},
+		{"second document", "management:", "---\nmanagement:", "one YAML document"},
+	} {
+		text := strings.Replace(ok, tt.old, tt.new, 1)
+		if text == ok {
+			t.Fatalf("%s: nothing replaced", tt.name)
+		}
+		if _, err := Parse([]byte(text)); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: %v", tt.name, err)
+		}
+	}
+	if _, err := Parse(nil); err == nil {
+		t.Error("empty file accepted")
+	}
+	if _, err := Load(t.TempDir() + "/none.yaml"); err == nil {
+		t.Error("missing file accepted")
+	}
+}
+
+func FuzzConfig(f *testing.F) {
+	f.Add([]byte(read(f)))
+	f.Add([]byte("log: {level: info, file: x}\n---\n"))
+	f.Add([]byte("a: &a [*a]"))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		c, err := Parse(b)
+		if (c == nil) == (err == nil) {
+			t.Fatal("want either a configuration or an error")
+		}
+		if err == nil && c.validate() != nil {
+			t.Fatal("accepted a configuration that is not valid")
+		}
+	})
+}

@@ -1,0 +1,28 @@
+# VectorCore NRF example. Every setting is required; there are no hidden defaults.
+# Limits and timeouts here are our own choices, not values from a 3GPP specification.
+# Changes are read at start only.
+log:
+  level: info              # debug, info, warn, error; debug adds a line for each request
+  file: ""                 # path of a log file (JSON lines), or "" for standard error (the journal)
+shutdown_timeout: 5s       # how long requests in progress may take to finish at a stop
+
+# The service based interface: where the other NFs reach the NRF. HTTP/2 without TLS,
+# with prior knowledge (no upgrade from HTTP/1.1). Without TLS client certificates an
+# NF is only who it claims to be: keep this address on a trusted network.
+sbi:
+  listen: 192.0.2.10:7777  # address and port; IPv6 as "[2001:db8::10]:7777"
+  max_connections: 1000    # 1-100000; more are closed at once
+  max_streams: 100         # requests at the same time on one connection, 1-10000
+  max_header_bytes: 65536  # URI and headers of one request, 4096-1048576
+  max_body_bytes: 1048576  # 1024-67108864; larger bodies are refused (413)
+  read_timeout: 10s        # to receive one request
+  write_timeout: 10s       # to answer one request
+  idle_timeout: 5m         # a connection without requests is closed after this
+
+# The management API and Prometheus metrics, for the operator. There is no login: keep
+# it on the local machine or a trusted network.
+management:
+  listen: 127.0.0.1:8080
+  read_timeout: 10s
+  write_timeout: 10s
+  idle_timeout: 60s
