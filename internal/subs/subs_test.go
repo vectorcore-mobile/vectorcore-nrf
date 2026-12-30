@@ -490,7 +490,11 @@ func TestSubscribeRefused(t *testing.T) {
 			t.Error(err)
 		}
 		expectProblem(t, try(`,"subscrCond":{"nfType":"SMF"},"x":"`+strings.Repeat("x", 4096)+`"`), 413, "")
-		if err := errors.Join(try(one), try(one)); err != nil {
+		// max_bytes: one over it, and exactly at it.
+		fixed := len(`{"nfStatusNotificationUri":"http://192.0.2.9/","reqNfType":"AMF"` + one + `,"x":""}`)
+		sized := func(n int) error { return try(one + `,"x":"` + strings.Repeat("x", n-fixed) + `"`) }
+		expectProblem(t, sized(cfg.MaxBytes+1), 413, "")
+		if err := errors.Join(try(one), sized(cfg.MaxBytes)); err != nil {
 			t.Error(err)
 		}
 		expectProblem(t, try(one), 500, "INSUFFICIENT_RESOURCES")

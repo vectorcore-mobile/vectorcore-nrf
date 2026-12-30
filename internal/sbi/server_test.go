@@ -123,6 +123,63 @@ func TestHeaderLimit(t *testing.T) {
 	}
 }
 
+// Just under the limit is served. Go adds some room of its own (4096 bytes).
+func TestHeaderUnderLimit(t *testing.T) {
+	s := start(t, ok, limits)
+	req, _ := http.NewRequest("GET", "http://"+s.Addr()+"/", nil)
+	req.Header.Set("X-Big", strings.Repeat("x", limits.MaxHeaderBytes-500))
+	r, err := h2c(t).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	if r.StatusCode != http.StatusNoContent {
+		t.Error(r.Status)
+	}
+}
+
+// A peer that ignores our limit of streams gets RST_STREAM for those over it.
+func TestStreamLimit(t *testing.T) {
+	l := limits
+	l.MaxStreams = 2
+	in, release := make(chan struct{}, 10), make(chan struct{})
+	s := start(t, func(http.ResponseWriter, *http.Request) {
+		in <- struct{}{}
+		<-release
+	}, l)
+	defer close(release)
+	c := dial(t, s)
+	sent := preface + settings
+	for _, id := range []string{"\x01", "\x03", "\x05"} {
+		sent += "\x00\x00\x06\x01\x05\x00\x00\x00" + id + "\x82\x86\x84\x41\x01a" // HEADERS: GET http://a/
+	}
+	if _, err := c.Write([]byte(sent)); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	for head := make([]byte, 9); ; {
+		if _, err := io.ReadFull(c, head); err != nil {
+			t.Fatal("no RST_STREAM:", err)
+		}
+		if _, err := io.CopyN(io.Discard, c, int64(head[0])<<16|int64(head[1])<<8|int64(head[2])); err != nil {
+			t.Fatal(err)
+		}
+		if head[3] == 3 { // RST_STREAM
+			if head[8] != 5 {
+				t.Errorf("stream %d was refused", head[8])
+			}
+			break
+		}
+	}
+	<-in
+	<-in
+	select {
+	case <-in:
+		t.Error("the third request reached the handler")
+	default:
+	}
+}
+
 func TestConnectionLimit(t *testing.T) {
 	l := limits
 	l.MaxConnections = 2
