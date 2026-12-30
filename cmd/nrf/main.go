@@ -15,7 +15,10 @@ import (
 
 	"vectorcore-nrf/internal/config"
 	"vectorcore-nrf/internal/mgmt"
+	"vectorcore-nrf/internal/nfm"
+	"vectorcore-nrf/internal/profile"
 	"vectorcore-nrf/internal/sbi"
+	"vectorcore-nrf/internal/store"
 )
 
 var (
@@ -52,6 +55,28 @@ func openLog(path string) (*os.File, error) {
 	return f, nil
 }
 
+// logEvent writes what happened to an NF. Changes other than of the status can
+// come with every heartbeat, so they are only for debugging.
+func logEvent(log *slog.Logger, e store.Event) {
+	p := e.New
+	if p == nil {
+		p = e.Old
+	}
+	log = log.With("nf", p.ID, "type", p.Type)
+	switch {
+	case e.Kind == store.Registered:
+		log.Info("NF registered", "status", p.Status)
+	case e.Kind == store.Deregistered:
+		log.Info("NF deregistered")
+	case e.Kind == store.Expired:
+		log.Warn("NF removed: no heartbeat")
+	case e.Old.Status != e.New.Status:
+		log.Warn("NF status changed", "from", e.Old.Status, "to", e.New.Status)
+	default:
+		log.Debug("NF profile changed")
+	}
+}
+
 // run serves until ctx ends or a server fails.
 func run(ctx context.Context, path string, debug bool) error {
 	if path == "" {
@@ -77,8 +102,39 @@ func run(ctx context.Context, path string, debug bool) error {
 	log := slog.New(slog.NewMultiHandler(handlers...))
 
 	started := time.Now()
-	// No API is built yet: every request gets 400 INVALID_API.
-	sbiServer, err := sbi.Start(cfg.SBI.Listen, sbi.NewRouter(), sbi.Limits{
+	n := cfg.NFManagement
+	limits := profile.Limits{MaxBytes: int(cfg.SBI.MaxBodyBytes), MaxDepth: n.MaxJSONDepth, MaxServices: n.MaxServices, MaxPatchOps: n.MaxPatchOperations}
+	plmns := make([]profile.PLMN, len(n.PLMNs))
+	for i, p := range n.PLMNs {
+		plmns[i] = profile.PLMN{MCC: p.MCC, MNC: p.MNC}
+	}
+	seconds := func(d config.Duration) int { return int(time.Duration(d) / time.Second) }
+	events := make(chan store.Event, 1000)
+	instances := store.New(store.Config{
+		Heartbeat: seconds(n.Heartbeat), MinHeartbeat: seconds(n.HeartbeatMin), MaxHeartbeat: seconds(n.HeartbeatMax),
+		Margin: time.Duration(n.HeartbeatMargin), RemoveAfter: time.Duration(n.SuspendedRemoval), PLMNs: plmns,
+		Profile: limits, MaxInstances: n.MaxInstances, MaxBytes: int(n.MaxAllProfiles),
+		OnEvent: func(e store.Event) {
+			select {
+			case events <- e:
+			default: // only a line in the log is lost; the store must not wait for it
+			}
+		}})
+	defer instances.Close()
+	go func() {
+		for {
+			select {
+			case e := <-events:
+				logEvent(log, e)
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	bodies := &sbi.Bodies{Max: cfg.SBI.MaxBodyBytes, MaxTotal: cfg.SBI.MaxAllBodies}
+	router := sbi.NewRouter(nfm.API(nfm.Config{Store: instances, Bodies: bodies, Profile: limits, APIRoot: cfg.SBI.APIRoot, Log: log}))
+	sbiServer, err := sbi.Start(cfg.SBI.Listen, router, sbi.Limits{
 		MaxConnections: cfg.SBI.MaxConnections, MaxStreams: cfg.SBI.MaxStreams,
 		MaxHeaderBytes: cfg.SBI.MaxHeaderBytes, MaxBodyBytes: cfg.SBI.MaxBodyBytes,
 		ReadTimeout: time.Duration(cfg.SBI.ReadTimeout), WriteTimeout: time.Duration(cfg.SBI.WriteTimeout),

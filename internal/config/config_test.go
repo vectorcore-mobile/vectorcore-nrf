@@ -61,7 +61,16 @@ func TestRefused(t *testing.T) {
 		{"negative time", "idle_timeout: 60s", "idle_timeout: -1s", "management.idle_timeout"},
 		{"below limit", "max_connections: 1000 ", "max_connections: 0 ", "sbi.max_connections"},
 		{"above limit", "max_body_bytes: 1048576", "max_body_bytes: 67108865", "sbi.max_body_bytes"},
-		{"second document", "management:", "---\nmanagement:", "one YAML document"},
+		{"API root with a path", "api_root: http://192.0.2.10:7777", "api_root: http://192.0.2.10:7777/", "sbi.api_root"},
+		{"API root of another scheme", "api_root: http:", "api_root: ftp:", "sbi.api_root"},
+		{"API root with a user", "api_root: http://", "api_root: http://a@", "sbi.api_root"},
+		{"all bodies less than one", "max_all_bodies_bytes: 67108864", "max_all_bodies_bytes: 1048575", "sbi.max_all_bodies_bytes"},
+		{"all profiles less than one", "max_all_profiles_bytes: 67108864", "max_all_profiles_bytes: 1048575", "nf_management.max_all_profiles_bytes"},
+		{"MCC", `mcc: "001"`, `mcc: "1"`, "nf_management.plmns"},
+		{"no PLMN", `[{mcc: "001", mnc: "01"}]`, "[]", "nf_management.plmns"},
+		{"part of a second", "heartbeat: 10s", "heartbeat: 10500ms", "whole seconds"},
+		{"heartbeat over its limit", "heartbeat: 10s", "heartbeat: 301s", "nf_management.heartbeat "},
+		{"second document", "\nmanagement:", "\n---\nmanagement:", "one YAML document"},
 	} {
 		text := strings.Replace(ok, tt.old, tt.new, 1)
 		if text == ok {

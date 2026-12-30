@@ -38,6 +38,9 @@ type Op struct {
 	value      any
 }
 
+// Value returns the value of an add, replace or test. It must not be written to.
+func (o Op) Value() any { return o.value }
+
 // ParsePatch reads a JSON Patch document.
 func ParsePatch(b []byte, l Limits) ([]Op, error) {
 	malformed := func(format string, a ...any) error {

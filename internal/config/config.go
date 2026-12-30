@@ -9,7 +9,9 @@ import (
 	"io"
 	"log/slog"
 	"net/netip"
+	"net/url"
 	"os"
+	"regexp"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -30,10 +32,11 @@ func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
 
 // Config is the configuration file.
 type Config struct {
-	Log             Log        `yaml:"log"`
-	ShutdownTimeout Duration   `yaml:"shutdown_timeout"`
-	SBI             SBI        `yaml:"sbi"`
-	Management      Management `yaml:"management"`
+	Log             Log          `yaml:"log"`
+	ShutdownTimeout Duration     `yaml:"shutdown_timeout"`
+	SBI             SBI          `yaml:"sbi"`
+	NFManagement    NFManagement `yaml:"nf_management"`
+	Management      Management   `yaml:"management"`
 }
 
 // Log is the "log" section.
@@ -45,13 +48,36 @@ type Log struct {
 // SBI is the "sbi" section: the server the other NFs use.
 type SBI struct {
 	Listen         string   `yaml:"listen"`
+	APIRoot        string   `yaml:"api_root"`
 	MaxConnections int      `yaml:"max_connections"`
 	MaxStreams     int      `yaml:"max_streams"`
 	MaxHeaderBytes int      `yaml:"max_header_bytes"`
 	MaxBodyBytes   int64    `yaml:"max_body_bytes"`
+	MaxAllBodies   int64    `yaml:"max_all_bodies_bytes"`
 	ReadTimeout    Duration `yaml:"read_timeout"`
 	WriteTimeout   Duration `yaml:"write_timeout"`
 	IdleTimeout    Duration `yaml:"idle_timeout"`
+}
+
+// NFManagement is the "nf_management" section: the registered NFs.
+type NFManagement struct {
+	PLMNs              []PLMN   `yaml:"plmns"`
+	Heartbeat          Duration `yaml:"heartbeat"`
+	HeartbeatMin       Duration `yaml:"heartbeat_min"`
+	HeartbeatMax       Duration `yaml:"heartbeat_max"`
+	HeartbeatMargin    Duration `yaml:"heartbeat_margin"`
+	SuspendedRemoval   Duration `yaml:"suspended_removal"`
+	MaxInstances       int      `yaml:"max_instances"`
+	MaxAllProfiles     int64    `yaml:"max_all_profiles_bytes"`
+	MaxServices        int      `yaml:"max_services"`
+	MaxPatchOperations int      `yaml:"max_patch_operations"`
+	MaxJSONDepth       int      `yaml:"max_json_depth"`
+}
+
+// PLMN is one PLMN of the network.
+type PLMN struct {
+	MCC string `yaml:"mcc"`
+	MNC string `yaml:"mnc"`
 }
 
 // Management is the "management" section: the server for the operator.
@@ -68,8 +94,14 @@ const (
 	maxStreams     = 10_000
 	maxHeaderBytes = 1 << 20
 	maxBodyBytes   = 64 << 20
+	maxTotalBytes  = 16 << 30
+	maxInstances   = 100_000
+	maxPLMNs       = 100
 	maxTimeout     = Duration(24 * time.Hour)
 )
+
+// TS 29.571 §5.4.2.
+var mcc, mnc = regexp.MustCompile(`^[0-9]{3}$`), regexp.MustCompile(`^[0-9]{2,3}$`)
 
 // Load reads and checks the file at path.
 func Load(path string) (*Config, error) {
@@ -139,13 +171,48 @@ func (c *Config) validate() error {
 	timeout("shutdown_timeout", c.ShutdownTimeout)
 
 	listen("sbi.listen", c.SBI.Listen)
+	// TS 29.501 §4.4.1. A prefix would need a proxy that removes it.
+	if u, err := url.Parse(c.SBI.APIRoot); err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" ||
+		c.SBI.APIRoot != u.Scheme+"://"+u.Host {
+		add("sbi.api_root must be http:// or https:// with a host and nothing behind it")
+	}
 	number("sbi.max_connections", int64(c.SBI.MaxConnections), 1, maxConnections)
 	number("sbi.max_streams", int64(c.SBI.MaxStreams), 1, maxStreams)
 	number("sbi.max_header_bytes", int64(c.SBI.MaxHeaderBytes), 4096, maxHeaderBytes)
 	number("sbi.max_body_bytes", c.SBI.MaxBodyBytes, 1024, maxBodyBytes)
+	number("sbi.max_all_bodies_bytes", c.SBI.MaxAllBodies, max(1, c.SBI.MaxBodyBytes), maxTotalBytes)
 	timeout("sbi.read_timeout", c.SBI.ReadTimeout)
 	timeout("sbi.write_timeout", c.SBI.WriteTimeout)
 	timeout("sbi.idle_timeout", c.SBI.IdleTimeout)
+
+	n := c.NFManagement
+	if len(n.PLMNs) < 1 || len(n.PLMNs) > maxPLMNs {
+		add("nf_management.plmns must have 1-%d entries", maxPLMNs)
+	}
+	for _, p := range n.PLMNs {
+		if !mcc.MatchString(p.MCC) || !mnc.MatchString(p.MNC) {
+			add("nf_management.plmns: mcc must have 3 digits and mnc 2 or 3, in quotes")
+		}
+	}
+	for _, x := range []struct {
+		name string
+		d    Duration
+	}{{"heartbeat", n.Heartbeat}, {"heartbeat_min", n.HeartbeatMin}, {"heartbeat_max", n.HeartbeatMax}} {
+		timeout("nf_management."+x.name, x.d)
+		if time.Duration(x.d)%time.Second != 0 {
+			add("nf_management.%s must be whole seconds", x.name)
+		}
+	}
+	if n.Heartbeat < n.HeartbeatMin || n.Heartbeat > n.HeartbeatMax {
+		add("nf_management.heartbeat must be from heartbeat_min to heartbeat_max")
+	}
+	timeout("nf_management.heartbeat_margin", n.HeartbeatMargin)
+	timeout("nf_management.suspended_removal", n.SuspendedRemoval)
+	number("nf_management.max_instances", int64(n.MaxInstances), 1, maxInstances)
+	number("nf_management.max_all_profiles_bytes", n.MaxAllProfiles, max(1, c.SBI.MaxBodyBytes), maxTotalBytes)
+	number("nf_management.max_services", int64(n.MaxServices), 1, 1000)
+	number("nf_management.max_patch_operations", int64(n.MaxPatchOperations), 1, 1000)
+	number("nf_management.max_json_depth", int64(n.MaxJSONDepth), 10, 100)
 
 	listen("management.listen", c.Management.Listen)
 	timeout("management.read_timeout", c.Management.ReadTimeout)

@@ -11,13 +11,35 @@ shutdown_timeout: 5s       # how long requests in progress may take to finish at
 # NF is only who it claims to be: keep this address on a trusted network.
 sbi:
   listen: 192.0.2.10:7777  # address and port; IPv6 as "[2001:db8::10]:7777"
+  # What the other NFs reach us by: the start of every URI we give out, without a path.
+  api_root: http://192.0.2.10:7777
   max_connections: 1000    # 1-100000; more are closed at once
   max_streams: 100         # requests at the same time on one connection, 1-10000
   max_header_bytes: 65536  # URI and headers of one request, 4096-1048576
   max_body_bytes: 1048576  # 1024-67108864; larger bodies are refused (413)
+  max_all_bodies_bytes: 67108864 # of all requests at the same time; more get 503
   read_timeout: 10s        # to receive one request
   write_timeout: 10s       # to answer one request
   idle_timeout: 5m         # a connection without requests is closed after this
+
+# The NFs that register.
+nf_management:
+  # The PLMNs of this network. An NF that does not name its own gets these, and Open5GS
+  # NFs take them over into their settings: they must be right.
+  plmns: [{mcc: "001", mnc: "01"}]
+  heartbeat: 10s           # how often an NF must report, in whole seconds
+  heartbeat_min: 5s        # an NF may ask for another interval from this
+  heartbeat_max: 300s      # to this; otherwise it gets the one above
+  heartbeat_margin: 10s    # an NF this late becomes SUSPENDED and is not found any more
+  suspended_removal: 10m   # and is removed after this. 3GPP has no such rule
+  max_instances: 1000      # 1-100000; more NFs are refused
+  # All profiles together, as text. In memory a profile made to waste space takes up to
+  # about 50 times its text, an ordinary one about 12 times. Lower this if the machine
+  # has little memory.
+  max_all_profiles_bytes: 67108864
+  max_services: 100        # in one profile, 1-1000
+  max_patch_operations: 100 # in one PATCH, 1-1000
+  max_json_depth: 32       # objects and arrays inside each other, 10-100
 
 # The management API and Prometheus metrics, for the operator. There is no login: keep
 # it on the local machine or a trusted network.

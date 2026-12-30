@@ -22,9 +22,9 @@ The 3GPP documents cite RFC 7230-7235, 7540 and 7807. RFC 9110-9113 and 9457 rep
 
 ## Clauses read
 
-**This is what was read, not what is implemented.** Implemented so far: HTTP/2 only (29.500 §5.2.1) and
-the general errors 400 `INVALID_API`, 404, 405, 413 and 501 (29.500 §5.2.7.2). Built but not yet
-reachable from the network: reading, checking and patching an NF profile (`internal/profile`).
+**This is what was read, not what is implemented.** Implemented so far: HTTP/2 only (29.500 §5.2.1),
+the general errors (29.500 §5.2.7.2), and of Nnrf_NFManagement the resources `nf-instances` and
+`nf-instances/{nfInstanceID}`. Subscriptions, notifications and discovery are not built yet.
 
 - **TS 29.510:** §5.1, §5.2.1, §5.2.2.1 to §5.2.2.5.2, §5.2.2.5.6, §5.2.2.6 to §5.2.2.9, §5.3.1 to
   §5.3.2.2.3; §6.1.1 to §6.1.3.5, §6.1.5, §6.1.6.2.2, .3, .5, .7 to .12, .16, .17, .19, .20, .25,
@@ -159,7 +159,7 @@ attribute. We refuse it with 400, the cause of table 5.2.7.2-1 and the place as 
 
 ## How NF instances are kept
 
-`internal/store`; no service uses it yet. All clauses are of TS 29.510.
+`internal/store`. All clauses are of TS 29.510.
 
 - **Heartbeat interval** (§6.1.6.2.2): the one the NF proposes if it is within our limits, otherwise ours.
 - **No heartbeat** (§5.2.2.3.2): after the interval and a margin the status becomes `SUSPENDED`. The
@@ -171,6 +171,27 @@ attribute. We refuse it with 400, the cause of table 5.2.7.2-1 and the place as 
 - **Entity tag** (§6.1.2.2.4): a hash of the profile, so the same profile has the same tag. `If-Match`
   uses the strong comparison (RFC 9110 §8.8.3.2, §13.1.1); 412 if it does not match.
 - **Full store:** 500 `INSUFFICIENT_RESOURCES` (29.500 table 5.2.7.2-1).
+
+## How the management service answers
+
+`internal/nfm`. All clauses are of TS 29.510 unless another document is named.
+
+- **PUT** always answers with the complete profile. Annex B: the NRF "may" send only the changes.
+- **PATCH:** 204 without `ETag` for a heartbeat, 200 with the profile for everything else. A heartbeat
+  is a `replace` of `nfStatus` with `REGISTERED` or `UNDISCOVERABLE`, and nothing else but loads and
+  their times (§5.2.2.3.2, §6.1.2.2.4).
+- A heartbeat with `replace` of `/load` from an NF that registered without a load: 409, as for every
+  attribute that is not there (§5.2.2.3.1). Open5GS always registers with a load.
+- **`If-Match`** also for PUT and DELETE, as TS 29.500 table 5.2.2.2-1 has it. `If-None-Match` for GET.
+- **List:** also NFs that are `SUSPENDED`: they are registered. One `ETag` for the whole collection, so
+  it is the same on all pages (§6.1.3.2.3.1 NOTE 2).
+- **GET** gives every profile to everyone, with its `allowed...` attributes: they are only kept out of
+  notifications (§6.1.6.2.2). Without TLS client certificates we do not know who asks.
+- **OPTIONS** names the Service-Map feature. Inter-Plmn-Fqdn comes with the notifications.
+- **gzip** is taken in requests. Answers are never compressed, although §6.1.2.2.3 says "should":
+  Open5GS can send `Accept-Encoding: gzip`, but its client does not decompress (`lib/sbi/client.c`,
+  `157f611`, read in code).
+- Not built: the `Server` header in error answers, redirects (307, 308).
 
 ## Choices where the text leaves room
 
