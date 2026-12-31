@@ -1,0 +1,72 @@
+# VectorCore NRF example. Every setting is required; there are no hidden defaults.
+# Limits and timeouts here are our own choices, not values from a 3GPP specification.
+# Changes are read at start only.
+log:
+  level: info              # debug, info, warn, error; debug adds a line for each request
+  file: ""                 # path of a log file (JSON lines), or "" for standard error (the journal)
+  recent: 200              # records kept in memory for the API's /logs, 1-1000
+nf_instance_id: ""         # of this NRF, a UUID version 4; "": made once and kept in the state file
+# The subscriptions, and what the subscribers were told, for the time after a restart.
+# Its directory must be there and writable. Only one NRF can use it.
+state_file: /var/lib/vectorcore/nrf/nrf.json
+shutdown_timeout: 5s       # how long requests in progress may take to finish at a stop
+
+# The service based interface: where the other NFs reach the NRF. HTTP/2 without TLS,
+# with prior knowledge (no upgrade from HTTP/1.1). Without TLS client certificates an
+# NF is only who it claims to be: keep this address on a trusted network.
+sbi:
+  listen: 192.0.2.10:7777  # address and port; IPv6 as "[2001:db8::10]:7777"
+  # What the other NFs reach us by: the start of every URI we give out, without a path.
+  api_root: http://192.0.2.10:7777
+  max_connections: 1000    # 1-100000; more are closed at once
+  max_streams: 100         # requests at the same time on one connection, 1-10000
+  max_header_bytes: 65536  # URI and headers of one request, 4096-1048576
+  max_body_bytes: 1048576  # 1024-67108864; larger bodies are refused (413)
+  max_all_bodies_bytes: 67108864 # of all requests at the same time; more get 503
+  read_timeout: 10s        # to receive one request
+  write_timeout: 10s       # to answer one request
+  idle_timeout: 5m         # a connection without requests is closed after this
+
+# The NFs that register.
+nf_management:
+  # The PLMNs of this network. An NF that does not name its own gets these, and Open5GS
+  # NFs take them over into their settings: they must be right.
+  plmns: [{mcc: "001", mnc: "01"}]
+  heartbeat: 10s           # how often an NF must report, in whole seconds
+  heartbeat_min: 5s        # an NF may ask for another interval from this
+  heartbeat_max: 300s      # to this; otherwise it gets the one above
+  heartbeat_margin: 10s    # an NF this late becomes SUSPENDED and is not found any more
+  suspended_removal: 10m   # and is removed after this. 3GPP has no such rule
+  max_instances: 1000      # 1-100000; more NFs are refused
+  # All profiles together, as text. In memory a profile made to waste space takes up to
+  # about 50 times its text, an ordinary one about 12 times. Lower this if the machine
+  # has little memory.
+  max_all_profiles_bytes: 16777216
+  max_services: 100        # in one profile, 1-1000
+  max_patch_operations: 100 # in one PATCH, 1-1000
+  max_json_depth: 32       # objects and arrays inside each other, 10-100
+
+# The NFs that look for others.
+discovery:
+  validity: 30s            # how long an NF may use an answer, in whole seconds. Our choice
+
+# The NFs that want to be told about others. The NRF sends to the URI an NF gave it.
+subscriptions:
+  validity: 1h             # what an NF gets, and the most it can ask for; from 1m
+  restart_grace: 60s       # NFs not back this long (and one heartbeat) after a restart are reported gone
+  load_change: 10          # percent points a load must change to be told, 1-100
+  allow_all: false         # subscriptions without a condition, to every NF: much traffic
+  max: 10000               # more are refused
+  max_bytes: 16384         # of one subscription, 1024-1048576
+  notify_timeout: 5s       # for one notification
+  retry_max: 30s           # a subscriber that does not answer is tried again after 1s, 2s, 4s up to this
+  ping_interval: 60s       # tests a silent connection with a PING; at least 60s (TS 29.500)
+
+# The management API and Prometheus metrics, for the operator. There is no login: keep
+# it on the local machine or a trusted network.
+management:
+  listen: 127.0.0.1:8080
+  recent_events: 500       # kept in memory for the API's /events, 1-10000
+  read_timeout: 10s
+  write_timeout: 10s
+  idle_timeout: 60s
