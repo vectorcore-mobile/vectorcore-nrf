@@ -21,8 +21,10 @@ import (
 
 // Config sets up the service. Every field is required.
 type Config struct {
-	Key      *Key   // nil: there is no such service
-	Issuer   string // instance ID of the NRF
+	Key      *Key             // nil: there is no such service
+	Issuer   string           // instance ID of the NRF
+	APIRoot  string           // the start of our URIs, without "/" at the end
+	Own      *profile.Profile // of the NRF, as the producer of its services
 	Validity time.Duration
 	Get      func(id string) (store.Instance, bool)
 	All      func() []store.Instance
@@ -130,6 +132,9 @@ func (s *Service) grant(q *profile.TokenRequest, peer *sbi.Peer) (map[string]any
 	var all []*profile.Profile
 	for _, i := range s.All() {
 		all = append(all, i.Profile)
+	}
+	if s.Own != nil {
+		all = append(all, s.Own)
 	}
 	return q.Grant(all, consumer.Profile, source)
 }

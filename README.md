@@ -57,8 +57,8 @@ so for a parameter about a type of NF whose data we do not read, such as `dnn` f
 UDM, UDR, AUSF or PCF that registers with a `groupId` and no ranges is not found by `supi` or `gpsi`: the
 NRF does not know who is in the group.
 
-For access tokens: the NRF gives them out, but does not ask for or check them on its own services (`nnrf-nfm`,
-`nnrf-disc`), and gives none for these. The client credentials assertion (`3gpp-Sbi-Client-Credentials`) is not checked. The
+For access tokens: the NRF gives them out, also for its own services (`nnrf-nfm`, `nnrf-disc`), and checks one that comes
+with a request to them, but does not insist on one. The client credentials assertion (`3gpp-Sbi-Client-Credentials`) is not checked. The
 only signature is ES256. A request for another PLMN with `hnrfAccessTokenUri` is refused.
 
 Not planned for now: other PLMNs (roaming, hNRF), NRF hierarchy and forwarding, shared data,

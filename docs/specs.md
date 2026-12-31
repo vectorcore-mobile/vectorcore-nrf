@@ -287,6 +287,10 @@ document is named.
 - **`sourceNfInstanceId`** is for a DCCF; both NFs must be allowed (TS 33.501 §X.2 step 8).
 - **Signature:** ES256, which "shall be supported" (TS 33.210 §6.3.3). `kid` is ours, the start of the SHA-256 of the public key.
 - **400** is always an `AccessTokenErr`; 413, 415 and 503 are `ProblemDetails`.
+- **For the NRF itself:** tokens for `nnrf-nfm` and `nnrf-disc` are given out as for any producer. One that comes with a request is
+  checked: ours, not expired, for the NRF, with the scope, and of the NF in the certificate (TS 29.500 §6.7.3: "shall validate"). None is
+  needed: "the usage of the OAuth 2.0 access token for authorization between the NF and the NRF is optional" (TS 33.501 §13.3.1.3).
+  Not given out: the narrower scopes of table 6.1.8-1 (`nnrf-nfm:nf-instances:read`); `nnrf-nfm` is enough for everything.
 - **`oauth2Required`** in a discovery is that for the PLMN of the requester, if `perPlmnOauth2ReqList` has it (§6.2.6.2.4 NOTE 11).
 
 ## Who an NF is, with TLS

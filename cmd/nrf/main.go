@@ -196,10 +196,14 @@ func run(ctx context.Context, path string, debug bool) error {
 	}()
 
 	bodies := &sbi.Bodies{Max: cfg.SBI.MaxBodyBytes, MaxTotal: cfg.SBI.MaxAllBodies}
-	tokens := token.New(token.Config{Key: key, Issuer: manager.InstanceID(), Validity: time.Duration(cfg.AccessTokens.Validity),
+	own, err := token.OwnProfile(manager.InstanceID(), plmns, limits)
+	if err != nil {
+		return err
+	}
+	tokens := token.New(token.Config{Key: key, Issuer: manager.InstanceID(), APIRoot: cfg.SBI.APIRoot, Own: own, Validity: time.Duration(cfg.AccessTokens.Validity),
 		Get: instances.Get, All: instances.All, Bodies: bodies, Log: log})
-	apis := []sbi.API{nfm.API(nfm.Config{Store: instances, Subs: manager, Bodies: bodies, Profile: limits, APIRoot: cfg.SBI.APIRoot, Log: log}),
-		discovery.API()}
+	apis := []sbi.API{tokens.Protect(nfm.API(nfm.Config{Store: instances, Subs: manager, Bodies: bodies, Profile: limits, APIRoot: cfg.SBI.APIRoot, Log: log})),
+		tokens.Protect(discovery.API())}
 	if key != nil {
 		apis = append(apis, tokens.API())
 		log.Info("access tokens are on", "key", key.ID, "algorithm", token.Algorithm)

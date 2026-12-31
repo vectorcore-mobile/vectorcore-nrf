@@ -122,6 +122,9 @@ a scope if an NF of the type it asks for (or the one NF it names) has the servic
 `allowedNfTypes` and the other `allowed...` rules, as in a discovery, and `allowedOperationsPerNfType` and
 `allowedOperationsPerNfInstance`. Without these two, only the name of the service is granted.
 
+**For the NRF itself** an NF can get a token too (`targetNfType=NRF`, scopes `nnrf-nfm` and `nnrf-disc`). The NRF does not insist on
+one, but refuses a request with a bad one: 401, or 403 without the scope.
+
 **What a token does not do.** Without TLS (section 6) an NF is only who it claims to be, so anyone who can reach the NRF can
 register and then get a token: tokens do not replace TLS or a trusted network. A token for a type of NF is good at every NF of that
 type, also at one that does not allow the consumer, if another one does. It stays good until it ends, also if the NF is removed.
@@ -356,6 +359,7 @@ but the NF does not use it, look at its subscription (`last_delivery`).
 | `TLS handshake error` | The NF has no certificate, one of another CA or an old one (`bad certificate`: it does not trust ours); or it speaks without TLS |
 | `NF refused`, `discovery refused` | The certificate is of another NF, or has no ID or type: section 6 |
 | `access token refused` | `why` names what did not fit: `nfInstanceId` (not registered), another attribute of the request that differs from the profile, an `allowed...` rule of the producer, `scope` (nobody has the service), `no such NF`. Warned once, then with `log.level: debug` |
+| `request with a bad access token refused` | An NF sent a token to the NRF that is old, of another NRF or key, or not for the NRF; `why` tells. Right after a change of the key this is normal |
 | `subscriber not reached, trying again` | The NRF cannot reach the URI: firewall, a wrong address in the NF's config, or the NF is dead |
 | `the subscriber refused a notification`, status 400, then `... does not know NF_PROFILE_CHANGED` | Normal with Open5GS: it gets events it knows from now on |
 | `a discovery parameter is not supported and ignored` | See `ignored_parameters` above. Logged once for each parameter |

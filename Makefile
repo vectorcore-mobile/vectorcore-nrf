@@ -25,6 +25,7 @@ fuzz:
 	go test -run xxx -fuzz '^FuzzSearch$$' -fuzztime $(FUZZTIME) ./internal/profile
 	go test -run xxx -fuzz '^FuzzPeer$$' -fuzztime $(FUZZTIME) ./internal/sbi
 	go test -run xxx -fuzz '^FuzzToken$$' -fuzztime $(FUZZTIME) ./internal/token
+	go test -run xxx -fuzz '^FuzzVerify$$' -fuzztime $(FUZZTIME) ./internal/token
 
 clean:
 	rm -rf bin
