@@ -14,18 +14,18 @@ test:
 	go test -race ./...
 
 fuzz:
-	go test -run xxx -fuzz '^FuzzConfig$$' -fuzztime $(FUZZTIME) ./internal/config
-	go test -run xxx -fuzz '^FuzzRouter$$' -fuzztime $(FUZZTIME) ./internal/sbi
-	go test -run xxx -fuzz '^FuzzService$$' -fuzztime $(FUZZTIME) ./internal/nfm
-	go test -run xxx -fuzz '^FuzzPointer$$' -fuzztime $(FUZZTIME) ./internal/jsondoc
-	go test -run xxx -fuzz '^FuzzPatch$$' -fuzztime $(FUZZTIME) ./internal/jsondoc
-	go test -run xxx -fuzz '^FuzzProfile$$' -fuzztime $(FUZZTIME) ./internal/profile
-	go test -run xxx -fuzz '^FuzzProfilePatch$$' -fuzztime $(FUZZTIME) ./internal/profile
-	go test -run xxx -fuzz '^FuzzSubscription$$' -fuzztime $(FUZZTIME) ./internal/profile
-	go test -run xxx -fuzz '^FuzzSearch$$' -fuzztime $(FUZZTIME) ./internal/profile
-	go test -run xxx -fuzz '^FuzzPeer$$' -fuzztime $(FUZZTIME) ./internal/sbi
-	go test -run xxx -fuzz '^FuzzToken$$' -fuzztime $(FUZZTIME) ./internal/token
-	go test -run xxx -fuzz '^FuzzVerify$$' -fuzztime $(FUZZTIME) ./internal/token
+	go test -run xxx -fuzz '^FuzzConfig$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 5x ./internal/config
+	go test -run xxx -fuzz '^FuzzRouter$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 5x ./internal/sbi
+	go test -run xxx -fuzz '^FuzzService$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 5x ./internal/nfm
+	go test -run xxx -fuzz '^FuzzPointer$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 5x ./internal/jsondoc
+	go test -run xxx -fuzz '^FuzzPatch$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 5x ./internal/jsondoc
+	go test -run xxx -fuzz '^FuzzProfile$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 5x ./internal/profile
+	go test -run xxx -fuzz '^FuzzProfilePatch$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 5x ./internal/profile
+	go test -run xxx -fuzz '^FuzzSubscription$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 5x ./internal/profile
+	go test -run xxx -fuzz '^FuzzSearch$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 5x ./internal/profile
+	go test -run xxx -fuzz '^FuzzPeer$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 5x ./internal/sbi
+	go test -run xxx -fuzz '^FuzzToken$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 5x ./internal/token
+	go test -run xxx -fuzz '^FuzzVerify$$' -fuzztime $(FUZZTIME) -fuzzminimizetime 5x ./internal/token
 
 clean:
 	rm -rf bin

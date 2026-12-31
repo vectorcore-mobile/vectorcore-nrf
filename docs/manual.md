@@ -188,7 +188,7 @@ TS 33.310 table 6.1.3c.3-1 makes the address of the CRL mandatory; put that of y
 - without the host of its notification URI in the `subjectAltName` an NF gets **no notifications**: the NRF refuses the connection
   (`subscriber not reached`).
 
-**vectorcore-hss** (from `0392870`) is up to four NFs in one process, with one certificate:
+**vectorcore-hss** (from `585e7a3`) is up to four NFs in one process, with one certificate:
 - it has the types `AUSF`, `PCF`, `UDM` and `UDR` (`a`, `b`, `c`, `d` under `[types]`, in this order), one `URI:urn:uuid:` for each of the four, and
   the name of the host as `DNS:`;
 - the four IDs are `nf_instance_id` in `5gc.udm`, `5gc.pcf` and `5gc.ausf`, and `5gc.udm.udr_nf_instance_id`. One that is not set is new at every
