@@ -4,7 +4,7 @@
 
 > [!WARNING]
 > **Under development.** NFs can register, find each other and are told about changes. Tried with an
-> Open5GS core, but not with user traffic, and there are no access tokens and no TLS. See [Status](#status).
+> Open5GS core, also with user traffic, but there are no access tokens and no TLS. See [Status](#status).
 
 The 5G Core Network Repository Function (NRF) of VectorCore, written in Go. Network functions
 (NFs) register with the NRF, keep their registration alive with heartbeats, find each other
@@ -39,8 +39,9 @@ These are there for Open5GS only. An NF of VectorCore must not depend on them: i
 
 Tried with Open5GS 2.8.0 (`157f611`): AMF, SMF, NSSF and SCP, with vectorcore-hss as UDM, UDR, PCF and
 AUSF and UERANSIM as gNB and phone. Phones register and get a PDU session, with and without the SCP, also
-after the NRF was killed and started again, a profile was changed or an SMF was killed. The UPF was a
-stand-in that only accepts sessions, so **no user traffic was tried**.
+after the NRF was killed and started again, a profile was changed or an SMF was killed. With the
+Open5GS UPF, phones sent and received data through their sessions, new ones also while the NRF was down
+and after an SMF was killed. The gNB and phones were simulated, with IPv4 only.
 
 Optional in the standard and not built: compressed answers (compressed requests are taken), answers
 with only the changes of a profile, redirects to another NRF. For subscriptions: the conditions
