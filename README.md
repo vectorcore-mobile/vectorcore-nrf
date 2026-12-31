@@ -34,7 +34,7 @@ These are there for Open5GS only. An NF of VectorCore must not depend on them: i
 | NF discovery (`nnrf-disc`) | Built; tried with the AMF and AUSF of Open5GS and the AUSF of vectorcore-hss |
 | Read-only management API, with an explanation of why an NF was or was not discovered; Prometheus metrics | Built |
 | OAuth2 access tokens (`nnrf-oauth2`), off without a key | Built; tried with vectorcore-hss (AUSF and UDM). Open5GS NFs do not use them |
-| TLS with client certificates, off without a certificate | Built; tried with a whole core of Open5GS (AMF, SMF, NSSF, SCP) and vectorcore-hss (`585e7a3`), all with client certificates, direct and through the SCP |
+| TLS with client certificates, off without a certificate | Built; tried with a whole core of Open5GS (AMF, SMF, NSSF, SCP) and vectorcore-hss (`d663207`), all with client certificates, direct and through the SCP |
 | Discovery parameters for a whole 5GC (BSF, UPF, CHF, HSS, NEF, NWDAF, LMF, SCP, SEPP and others) | Built and unit tested only: no such NF was there to try them with |
 | Read-only status page | Optional, last |
 
