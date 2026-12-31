@@ -535,3 +535,21 @@ func FuzzToken(f *testing.F) {
 		}
 	})
 }
+
+// §5.4.2.2.1: what does not match the certificate is refused "with "400 Bad
+// Request" status code, and "error" attribute set to "invalid_client"".
+func TestCertificate(t *testing.T) {
+	n := start(t)
+	n.put(t, 1, "AMF", "")
+	n.put(t, 2, "UDM", services(service("nudm-sdm", "")))
+	inner, peer := n.Handler, &sbi.Peer{IDs: []string{number(1)}, Types: []string{"AMF"}}
+	n.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { inner.ServeHTTP(w, sbi.WithPeer(r, peer)) })
+	n.granted(t, form(), "nudm-sdm")
+	peer = &sbi.Peer{IDs: []string{number(3)}, Types: []string{"AMF"}}
+	n.refused(t, form(), "invalid_client")
+	peer = &sbi.Peer{IDs: []string{number(1)}, Types: []string{"SMF"}}
+	n.refused(t, form(), "invalid_client")
+	n.refused(t, form("nfType", "", "targetNfType", "", "targetNfInstanceId", number(2)), "invalid_client")
+	peer = &sbi.Peer{Types: []string{"SCP"}}
+	n.granted(t, form(), "nudm-sdm")
+}

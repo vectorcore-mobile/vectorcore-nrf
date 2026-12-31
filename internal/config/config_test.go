@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -82,7 +83,11 @@ func TestRefused(t *testing.T) {
 		{"short tokens", "validity: 15m", "validity: 59s", "access_tokens.validity"},
 		{"tokens for part of a second", "validity: 15m", "validity: 90500ms", "access_tokens.validity"},
 		{"long tokens", "validity: 15m", "validity: 25h", "access_tokens.validity"},
-		{"no key file", `key_file: ""`, "key_file:", "access_tokens.key_file"},
+		{"no key file", "\n  key_file: \"\"", "\n  key_file:", "access_tokens.key_file"},
+		{"TLS setting left out", "    identity: instance\n", "", "sbi.tls needs cert_file"},
+		{"identity", "identity: instance", "identity: yes", "sbi.tls.identity"},
+		{"part of TLS", `ca_file: ""`, "ca_file: x", "or none"},
+		{"TLS without https", "cert_file: \"\"          # ours, with the intermediate ones; \"\" (all three) for no TLS\n    key_file: \"\"           # we do not start if other users can read it\n    ca_file: \"\"", "cert_file: x\n    key_file: x\n    ca_file: x", "https:// with sbi.tls"},
 		{"second document", "\nmanagement:", "\n---\nmanagement:", "one YAML document"},
 	} {
 		text := strings.Replace(ok, tt.old, tt.new, 1)
@@ -111,7 +116,7 @@ func TestManual(t *testing.T) {
 	for _, m := range regexp.MustCompile("(?m)^\\| `([a-z_.]+)` \\| `(.+?)` \\| .+ \\|$").FindAllStringSubmatch(string(b), -1) {
 		manual[m[1]] = m[2]
 	}
-	section := ""
+	var sections []string // the names above, by indentation
 	for _, l := range strings.Split(read(t), "\n") {
 		text, _, _ := strings.Cut(l, " #")
 		name, value, ok := strings.Cut(strings.TrimSpace(text), ":")
@@ -119,12 +124,11 @@ func TestManual(t *testing.T) {
 			continue
 		}
 		if value = strings.TrimSpace(value); value == "" {
-			section = name + "."
+			sections = append(sections[:(len(l)-len(strings.TrimLeft(l, " ")))/2], name)
 			continue
 		}
-		if strings.HasPrefix(l, " ") {
-			name = section + name
-		}
+		depth := (len(l) - len(strings.TrimLeft(l, " "))) / 2
+		name = strings.Join(append(slices.Clone(sections[:depth]), name), ".")
 		if manual[name] != value {
 			t.Errorf("%s: the manual has %q, the example %q", name, manual[name], value)
 		}

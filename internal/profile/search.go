@@ -22,10 +22,7 @@ type Search struct {
 	Limit      int // 0 is none
 	MaxPayload int // octets
 
-	// What is only preferred.
-	PreferredLocality string
-	PreferredIDs      []string
-	PreferredTAI      *TAI
+	Preferences []Preference // the most important first
 
 	// Ignored are the parameters that are there but that we do not support, or not
 	// for this type of NF: they "shall" be ignored (§5.3.2.2.2).
@@ -59,6 +56,15 @@ type Search struct {
 	notSets        []string
 	notServiceSets []string
 	notServices    []serviceInstance
+
+	conds                []cond // for one entry of the xxxInfo
+	dnais, pduTypes      []string
+	ipv4Index, ipv6Index string
+	redundant            *bool
+	storage              string
+	n1Class, n2Class     string
+	areaSession          *int
+	precedence           []string
 }
 
 type serviceInstance struct{ id, nf, set string }
@@ -74,6 +80,8 @@ const (
 // param is a query parameter we support.
 type param struct {
 	read  func(s *Search, a at, raw string)
+	cond  func(a at, raw string) test
+	pref  func(a at, raw string) func(*Search, *Profile) bool
 	types []string // of the target; nil for all
 }
 
@@ -134,6 +142,16 @@ func number(s *Search, a at, raw string, hi int) int {
 	return int(n)
 }
 
+func natural(a at, raw string, hi int) int {
+	n, err := strconv.ParseUint(decoded(a, raw), 10, 31)
+	if err != nil || int(n) > hi {
+		a.bad("must be an integer from 0 to %d", hi)
+	}
+	return int(n)
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }
+
 func pointerTo[T any](read reader[T]) reader[*T] {
 	return func(a at, v any) *T { t := read(a, v); return &t }
 }
@@ -179,19 +197,20 @@ var params = map[string]param{
 	"snssais":               {read: structured(list(readSNSSAI), func(s *Search) *[]SNSSAI { return &s.snssais })},
 	"plmn-specific-snssai-list": {
 		read: structured(list(readPLMNSNSSAIs), func(s *Search) *[]PLMNSNSSAIs { return &s.perPLMN })},
-	"nsi-list":                 {read: array(text, func(s *Search) *[]string { return &s.nsis })},
-	"dnn":                      {read: scalar(text, func(s *Search) *string { return &s.dnn }), types: []string{"SMF", "PCF"}},
-	"tai":                      {read: structured(pointerTo(readTAI), func(s *Search) **TAI { return &s.tai }), types: []string{"AMF", "SMF"}},
+	"nsi-list": {read: array(text, func(s *Search) *[]string { return &s.nsis })},
+	"dnn":      {read: scalar(text, func(s *Search) *string { return &s.dnn }), types: []string{"SMF", "PCF", "BSF", "PCSCF", "UPF", "EASDF", "TSCTSF", "MB_UPF", "MB_SMF"}},
+	"tai": {read: structured(pointerTo(readTAI), func(s *Search) **TAI { return &s.tai }),
+		types: []string{"AMF", "SMF", "UPF", "NEF", "NWDAF", "DCCF", "MFAF", "LMF", "NSACF", "MB_SMF", "MB_UPF"}},
 	"access-type":              {read: scalar(text, func(s *Search) *string { return &s.accessType }), types: []string{"SMF"}},
 	"amf-region-id":            {read: scalar(amfRegionID, func(s *Search) *string { return &s.region }), types: []string{"AMF"}},
 	"amf-set-id":               {read: scalar(amfSetID, func(s *Search) *string { return &s.set }), types: []string{"AMF"}},
 	"guami":                    {read: structured(pointerTo(readGUAMI), func(s *Search) **GUAMI { return &s.GUAMI }), types: []string{"AMF"}},
-	"supi":                     {read: scalar(text, func(s *Search) *string { return &s.supi }), types: users},
-	"gpsi":                     {read: scalar(text, func(s *Search) *string { return &s.gpsi }), types: []string{"UDM", "UDR", "PCF"}},
-	"external-group-identity":  {read: scalar(text, func(s *Search) *string { return &s.group }), types: []string{"UDM", "UDR"}},
+	"supi":                     {read: scalar(text, func(s *Search) *string { return &s.supi }), types: append([]string{"CHF", "BSF", "TSCTSF", "NSSAAF", "UDSF"}, users...)},
+	"gpsi":                     {read: scalar(text, func(s *Search) *string { return &s.gpsi }), types: []string{"UDM", "UDR", "PCF", "CHF", "BSF", "TSCTSF"}},
+	"external-group-identity":  {read: scalar(text, func(s *Search) *string { return &s.group }), types: []string{"UDM", "UDR", "HSS", "TSCTSF"}},
 	"routing-indicator":        {read: scalar(routingInd, func(s *Search) *string { return &s.routing }), types: []string{"UDM", "AUSF"}},
 	"data-set":                 {read: scalar(text, func(s *Search) *string { return &s.dataSet }), types: []string{"UDR"}},
-	"group-id-list":            {read: array(text, func(s *Search) *[]string { return &s.groups }), types: append([]string{"HSS", "CHF"}, users...)},
+	"group-id-list":            {read: array(text, func(s *Search) *[]string { return &s.groups }), types: append([]string{"HSS", "CHF", "BSF"}, users...)},
 	"target-nf-set-id":         {read: scalar(text, func(s *Search) *string { return &s.setID })},
 	"target-nf-service-set-id": {read: scalar(text, func(s *Search) *string { return &s.serviceSetID })},
 	"serving-scope":            {read: array(text, func(s *Search) *[]string { return &s.scopes })},
@@ -202,11 +221,6 @@ var params = map[string]param{
 	"exclude-nfserviceset-list": {read: array(text, func(s *Search) *[]string { return &s.notServiceSets })},
 	"exclude-nfservinst-list": {
 		read: structured(list(readServiceInstance), func(s *Search) *[]serviceInstance { return &s.notServices })},
-
-	"preferred-locality":     {read: scalar(text, func(s *Search) *string { return &s.PreferredLocality })},
-	"preferred-nf-instances": {read: array(uuid4, func(s *Search) *[]string { return &s.PreferredIDs })},
-	"preferred-tai": {
-		read: structured(pointerTo(readTAI), func(s *Search) **TAI { return &s.PreferredTAI }), types: []string{"AMF", "SMF"}},
 
 	"limit": {read: func(s *Search, a at, raw string) { s.Limit = number(s, a, raw, 0) }},
 	"max-payload-size": {read: func(s *Search, a at, raw string) {
@@ -263,7 +277,8 @@ func ParseSearch(query string, own []PLMN) (*Search, error) {
 		if err != nil {
 			return nil, malformed(fmt.Errorf("the query cannot be read"))
 		}
-		if _, there := raw[name]; there && params[name].read != nil {
+		_, there := raw[name]
+		if _, known := params[name]; there && known {
 			bad("OPTIONAL_QUERY_PARAM_INCORRECT", name, "is there more than once")
 		}
 		raw[name] = v
@@ -290,7 +305,19 @@ func ParseSearch(query string, own []PLMN) (*Search, error) {
 			continue
 		}
 		one := &check{}
-		p.read(s, at{one, "", false}, raw[name])
+		where := at{one, "", false}
+		if p.read != nil {
+			p.read(s, where, raw[name])
+		}
+		if p.cond != nil {
+			s.conds = append(s.conds, cond{name, p.cond(where, raw[name])})
+		}
+		if p.pref != nil {
+			i := slices.IndexFunc(preferences, func(x Preference) bool { return x.Name == name })
+			x := preferences[i]
+			x.fits = p.pref(where, raw[name])
+			s.Preferences = append(s.Preferences, x)
+		}
 		if one.cause != "" {
 			cause := "OPTIONAL_QUERY_PARAM_INCORRECT"
 			if name == "target-nf-type" || name == "requester-nf-type" {
@@ -312,6 +339,11 @@ func ParseSearch(query string, own []PLMN) (*Search, error) {
 	for _, id := range []*string{&s.id, &s.Requester.ID, &s.region, &s.set} {
 		*id = strings.ToLower(*id)
 	}
+	place := func(x Preference) int {
+		return slices.IndexFunc(preferences, func(y Preference) bool { return x.Name == y.Name })
+	}
+	slices.SortFunc(s.Preferences, func(a, b Preference) int { return place(a) - place(b) })
+	s.rank(s.precedence)
 	if s.MaxPayload == 0 {
 		s.MaxPayload = defaultPayload
 	}
@@ -356,9 +388,6 @@ func (s *Search) Match(p *Profile, role Role) (m *Match, why string) {
 	ids := func(list []string, id string) bool {
 		return anyOf(list, func(x string) bool { return strings.EqualFold(x, id) })
 	}
-	sameName := func(a, b string) bool {
-		return strings.EqualFold(strings.TrimSuffix(a, "."), strings.TrimSuffix(b, "."))
-	}
 	all := func(want, have []string) bool {
 		return !anyOf(want, func(x string) bool { return !slices.Contains(have, x) })
 	}
@@ -391,7 +420,7 @@ func (s *Search) Match(p *Profile, role Role) (m *Match, why string) {
 		return nil, "group-id-list"
 	case s.GUAMI != nil && !p.Has(*s.GUAMI, role):
 		return nil, "guami"
-	case s.snssais != nil && len(p.SMF) == 0 && !s.serves(p.SNSSAIs, p.PerPLMN):
+	case s.snssais != nil && len(p.SMF) == 0 && !p.hasSlices() && !s.serves(p.SNSSAIs, p.PerPLMN):
 		return nil, "snssais"
 	case s.perPLMN != nil && !servesInPLMN(s.perPLMN, p.SNSSAIs, p.PerPLMN, p.PLMNs):
 		return nil, "plmn-specific-snssai-list"
@@ -532,31 +561,37 @@ func (s *Search) matchInfo(p *Profile, tai *TAI) (why string) {
 			case !i.Area.has(tai, p):
 				why = "tai"
 			default:
-				return ""
+				if why = s.unfit(&i.More, p); why == "" {
+					return ""
+				}
 			}
 		}
-		if p.AMF == nil && (s.region != "" || s.set != "") {
-			return "amf-set-id"
+		if p.AMF == nil {
+			if s.region != "" || s.set != "" {
+				return "amf-set-id"
+			}
+			return s.unfit(&Info{}, p)
 		}
 	case "SMF":
 		// Without an smfInfo it is "for any DNN, TAI and access type" (NOTE 8 of
 		// §6.2.6.2.3), and the S-NSSAIs of the profile.
 		for _, i := range p.SMF {
-			slice := func(x SMFSlice) bool { return s.snssais == nil || anyOf(s.snssais, x.SNSSAI.has) }
 			switch {
 			case !i.Area.has(tai, p):
 				why = "tai"
 			case s.accessType != "" && i.AccessTypes != nil && !slices.Contains(i.AccessTypes, s.accessType):
 				why = "access-type"
-			case !anyOf(i.Slices, slice):
-				why = "snssais"
-			case s.dnn != "" && !anyOf(i.Slices, func(x SMFSlice) bool { // "in the network slice(s)" of the query
-				return slice(x) && anyOf(x.DNNs, func(d string) bool { return d == "*" || matchDNN(s.dnn, d, p) })
-			}):
-				why = "dnn"
 			default:
-				return ""
+				if why = s.matchSlices(i.Slices, nil, p); why == "" {
+					why = s.unfit(&i.More, p)
+				}
+				if why == "" {
+					return ""
+				}
 			}
+		}
+		if p.SMF == nil {
+			return s.unfit(&Info{}, p)
 		}
 	case "UDM":
 		return s.matchUsers(p, p.UDM)
@@ -566,6 +601,15 @@ func (s *Search) matchInfo(p *Profile, tai *TAI) (why string) {
 		return s.matchUsers(p, p.AUSF)
 	case "PCF":
 		return s.matchUsers(p, p.PCF)
+	default:
+		for n := range p.Infos {
+			if why = s.matchEntry(p, &p.Infos[n], tai); why == "" {
+				return ""
+			}
+		}
+		if p.Infos == nil {
+			return s.matchEntry(p, &Info{}, tai)
+		}
 	}
 	return why
 }
@@ -580,24 +624,14 @@ func (s *Search) matchUsers(p *Profile, infos []UserInfo) (why string) {
 		// "managed by the PLMN of the [...] instance". With a groupId alone "the SUPIs
 		// [...] served by this [...] instance is determined by the NRF": we cannot, so
 		// it is not found by them.
-		none := i.GroupID == "" && i.SUPIs == nil && i.GPSIs == nil && i.ExternalGroups == nil && !i.SharedData
-		serves := func(id, digits string, ranges []Range) bool {
-			return anyOf(ranges, func(r Range) bool { return r.has(id, digits) })
-		}
-		imsi, isIMSI := strings.CutPrefix(s.supi, "imsi-")
-		if !isIMSI {
-			imsi = ""
-		}
-		msisdn, isMSISDN := strings.CutPrefix(s.gpsi, "msisdn-")
-		if !isMSISDN {
-			msisdn = ""
-		}
+		none := i.none()
+		imsi, msisdn := numberOf(s.supi, "imsi-"), numberOf(s.gpsi, "msisdn-")
 		switch {
-		case s.supi != "" && !(none && managed(imsi, p)) && !serves(s.supi, imsi, i.SUPIs):
+		case s.supi != "" && !(none && managed(imsi, p)) && !inRanges(i.SUPIs, s.supi, imsi):
 			why = "supi"
-		case s.gpsi != "" && !none && !serves(s.gpsi, msisdn, i.GPSIs):
+		case s.gpsi != "" && !none && !inRanges(i.GPSIs, s.gpsi, msisdn):
 			why = "gpsi"
-		case s.group != "" && !none && !serves(s.group, "", i.ExternalGroups):
+		case s.group != "" && !none && !inRanges(i.ExternalGroups, s.group, ""):
 			why = "external-group-identity"
 		case s.routing != "" && i.RoutingIndicators != nil && !slices.Contains(i.RoutingIndicators, s.routing):
 			why = "routing-indicator" // "Each decimal digit [...] meaningful": TS 23.003 §2.2B
@@ -606,10 +640,16 @@ func (s *Search) matchUsers(p *Profile, infos []UserInfo) (why string) {
 		case s.dnn != "" && i.DNNs != nil && !anyOf(i.DNNs, func(d string) bool { return matchDNN(s.dnn, d, p) }):
 			why = "dnn"
 		default:
-			return ""
+			if why = s.unfit(&i.More, p); why == "" {
+				return ""
+			}
 		}
 	}
 	return why
+}
+
+func (i *UserInfo) none() bool {
+	return i.GroupID == "" && i.SUPIs == nil && i.GPSIs == nil && i.ExternalGroups == nil && !i.SharedData
 }
 
 // managed tells if an IMSI is of a PLMN of the NF. "" is another kind of SUPI,
@@ -671,14 +711,6 @@ func matchDNN(query, have string, p *Profile) bool {
 		return s == qo
 	}
 	return qo == ho || qo == "" || ho == "" && (anyOf(p.PLMNs, operator) || anyOf(p.SNPNs, operator))
-}
-
-// Prefers tells how well a match fits what is only preferred.
-func (s *Search) Prefers(m *Match) (id, tai, locality bool) {
-	p := m.Profile
-	return anyOf(s.PreferredIDs, func(x string) bool { return strings.EqualFold(x, p.ID) }),
-		s.PreferredTAI != nil && s.matchInfo(p, s.PreferredTAI) == "",
-		s.PreferredLocality != "" && p.Locality == s.PreferredLocality
 }
 
 // View returns the profile for the answer (§6.2.6.2.3, §6.2.6.2.4).

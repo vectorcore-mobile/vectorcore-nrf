@@ -16,7 +16,9 @@ Clause numbers in the code refer to them.
 | RFC 6901, 6902 | | JSON Pointer, JSON Patch |
 | RFC 9110, 9111, 9113 | | HTTP semantics, caching, HTTP/2 |
 | RFC 9457 | | Problem details |
-| TS 33.210 | V17.2.0 | The signature algorithm (§6.3.3) |
+| TS 33.210 | V17.2.0 | The signature algorithm (§6.3.3), the TLS profile (§6.2) |
+| TS 33.310 | V17.9.0 | The certificates of NFs (§6.1.3c) |
+| RFC 9310 | | NF types in certificates |
 | RFC 7515, 7518, 7519, 6749 | | JWS, its algorithms, JWT, OAuth2 |
 
 The 3GPP documents cite RFC 7230-7235, 7540 and 7807. RFC 9110-9113 and 9457 replace them.
@@ -65,6 +67,11 @@ Read for phase 2 (access tokens):
 - **TS 33.501:** §13.3.0 to §13.3.1.3, §13.3.8, §13.4.1, §X.2 (parts). **TS 33.210:** §6.3.3
 - **RFC 6749:** §3.2, §3.3, §4.4, §5.1, §5.2. **RFC 7515:** §4.1.1, §4.1.4, §4.1.9, §5.1, §7.1, §10.2. **RFC 7518:** §3.1, §3.4.
   **RFC 7519:** §4.1
+
+Read for phase 3 (TLS):
+
+- **TS 33.501:** §13.1.0, §13.3.1, §13.3.2.1, §13.3.2.2, §13.3.8. **TS 33.210:** §6.2. **TS 33.310:** §6.1.3c.1 to §6.1.3c.4
+- **TS 29.500:** §6.7. **TS 29.510:** §5.4.2.2.1. **RFC 9310:** §3, Appendix B. **RFC 6750:** §3
 
 Not read: the rest of TS 33.501 §13 (SEPP, SCP), and the RFCs in full.
 
@@ -138,6 +145,11 @@ Not read: the rest of TS 33.501 §13 (SEPP, SCP), and the RFCs in full.
 | No `smfInfo` and no `smfInfoList`: any DNN, TAI and access type, and the S-NSSAIs of the profile | §6.1.6.2.2 NOTE 12 |
 | No `taiList` and no `taiRangeList`: any TAI of the network | §6.1.6.2.11, §6.1.6.2.12 |
 | `dnn`: network and operator identifier compared by four rules; `*` in an SMF profile is any DNN | table 6.2.3.2.3.1-1 NOTE 11, §6.1.6.2.30 |
+| The parameters about an `xxxInfo` (`internal/profile/infosearch.go`): one entry of a list has to match them all | table 6.2.3.2.3.1-1, §6.1.6.2.2 |
+| What an absent list means differs: a BSF without ranges has any address, a P-CSCF none that we know; a SEPP reaches any PLMN, an SCP no other | §6.1.6.2.21, .53, .65, .72 |
+| `required-pfcp-features`: also UPFs that do not tell their features | table 6.2.3.2.3.1-1 NOTE 16 |
+| An LMF or GMLC for certain clients only is found only with that `client-type` | §6.1.6.2.46, .47 |
+| Preferred: first or, where the text says so, only those that fit, if there are any. `preferences-precedence` gives the order | table 6.2.3.2.3.1-1, NOTE 5, 8, 15, 19, 20 |
 | `guami`: if its AMF failed or was removed, its backup AMFs are returned | same, NOTE 1, §6.1.6.2.11 |
 | UDM, AUSF, PCF without `groupId` and ranges: any SUPI. No `routingIndicators` (UDM, AUSF): any | §6.1.6.2.7, .8, .20 |
 | `groupId` without ranges: the NRF must find out which SUPIs these are | same, NOTE 1 |
@@ -155,15 +167,21 @@ TS 29.500 §5.2.7.2 says a value that does not fit the schema "should" be refuse
 attribute. We refuse it with 400, the cause of table 5.2.7.2-1 and the place as a JSON Pointer.
 
 - **Checked:** the attributes we use for management and discovery: identity, status, addresses, PLMNs,
-  S-NSSAIs, `allowed...`, priority, capacity, load, times, sets, services, and `amfInfo`, `smfInfo`,
-  `udmInfo`, `udrInfo`, `ausfInfo` and `pcfInfo` with their lists (TS 29.510 §6.1.6.2.2 to .12, .19,
-  .20, .27 to .30, .44).
+  S-NSSAIs, `allowed...`, priority, capacity, load, times, sets, services, default notification
+  subscriptions, vendor features, collocated NFs, and of the `xxxInfo` attributes and their lists what a
+  discovery can ask for: AMF, SMF, UDM, UDR, AUSF, PCF and those in `infoOf` (`internal/profile/info.go`),
+  if the NF has that type (TS 29.510 §6.1.6.2.2 to .15, .19 to .24, .27 to .30, .32, .34, .44 to .53,
+  .57 to .59, .61 to .63, .65, .71, .72, .75 to .82, .84 to .89, .91 to .94, .99, .103 to .106).
 - **Kept without a check:** every other attribute, known or not. A wrong value there reaches the NFs
   that ask for the profile.
 - **Taken although the schema is narrower:** an FQDN without a dot, such as `amf`. A `nfStatus` or
   `nfServiceStatus` we do not know, from a later release: such an NF is not discoverable.
 - **Not checked although the text has a rule:** that the S-NSSAIs of a service are a subset of those
   of the profile, and that there is one NF set per PLMN.
+- **Where the text is silent we chose:** `dnai-list`: one of the DNAIs is enough. `af-ee-data`: all the events, and one of the AFs and
+  applications. No `nsacSaiList` or `upfN6IpAddressList`: any.
+- **Text and OpenAPI file differ:** `nsacf-capability` is an object without `content` in the file, so a client may send its members as
+  parameters (`supportUeSAC=true`). We take both. Strings such as `rat-type` are JSON there, in quotation marks; we take them without too.
 - `null` is not "absent": it is refused in the attributes we check.
 - Two members with the same name in one object: 400. Names are unique (29.500 §6.6.3), and there is "no
   standard error handling for duplicates" (RFC 6902 appendix A.13).
@@ -280,7 +298,24 @@ document is named.
 - **`sourceNfInstanceId`** is for a DCCF; both NFs must be allowed (TS 33.501 §X.2 step 8).
 - **Signature:** ES256, which "shall be supported" (TS 33.210 §6.3.3). `kid` is ours, the start of the SHA-256 of the public key.
 - **400** is always an `AccessTokenErr`; 413, 415 and 503 are `ProblemDetails`.
+- **For the NRF itself:** tokens for `nnrf-nfm` and `nnrf-disc` are given out as for any producer. One that comes with a request is
+  checked: ours, not expired, for the NRF, with the scope, and of the NF in the certificate (TS 29.500 §6.7.3: "shall validate"). None is
+  needed: "the usage of the OAuth 2.0 access token for authorization between the NF and the NRF is optional" (TS 33.501 §13.3.1.3).
+  Not given out: the narrower scopes of table 6.1.8-1 (`nnrf-nfm:nf-instances:read`); `nnrf-nfm` is enough for everything.
 - **`oauth2Required`** in a discovery is that for the PLMN of the requester, if `perPlmnOauth2ReqList` has it (§6.2.6.2.4 NOTE 11).
+
+## Who an NF is, with TLS
+
+`internal/sbi/tls.go`.
+
+- **What a certificate tells** of NF instance ID and NF type must match the request: "The identities in the end entity
+  certificates shall be used for authentication and policy checks" (TS 33.501 §13.1.0). The text has no cause for a mismatch: 403
+  without one, and `invalid_client` for a token (TS 29.510 §5.4.2.2.1).
+- **What it does not tell:** the ID "should" be there and the type "shall" (TS 33.310 §6.1.3c.3). `sbi.tls.identity` says what is needed.
+  Open5GS makes a new ID at every start (`lib/sbi/context.c:68`, `157f611`), so with it the ID can never be there. That is within the text, not a deviation.
+- **An NF without an ID in its certificate** cannot change, remove or replace an NF of another type.
+- **An SCP** may speak for every NF: hop by hop, the NRF relies on the SCP (TS 33.501 §13.3.1.2). It is known by its NF type.
+- **The certificate of the NRF** is offered to the NFs it notifies, and their server certificate must fit the host of the URI.
 
 ## Choices where the text leaves room
 

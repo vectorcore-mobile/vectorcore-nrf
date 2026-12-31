@@ -21,8 +21,10 @@ import (
 
 // Config sets up the service. Every field is required.
 type Config struct {
-	Key      *Key   // nil: there is no such service
-	Issuer   string // instance ID of the NRF
+	Key      *Key             // nil: there is no such service
+	Issuer   string           // instance ID of the NRF
+	APIRoot  string           // the start of our URIs, without "/" at the end
+	Own      *profile.Profile // of the NRF, as the producer of its services
 	Validity time.Duration
 	Get      func(id string) (store.Instance, bool)
 	All      func() []store.Instance
@@ -78,7 +80,7 @@ func (s *Service) post(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, q, refused)
 		return
 	}
-	claims, scopes, refused := s.grant(q)
+	claims, scopes, refused := s.grant(q, sbi.PeerOf(r))
 	if refused != nil {
 		s.refuse(w, q, refused)
 		return
@@ -102,15 +104,22 @@ func (s *Service) post(w http.ResponseWriter, r *http.Request) {
 
 // grant finds the NFs of the request. TS 33.501 §13.4.1.1.2 has as "Pre-requisite:
 // The NF Service consumer (OAuth2.0 client) is registered with the NRF". An NF
-// that is not could have a token only if "the NRF is able to authenticate" it
-// (§13.4.1.1.1), which needs TLS.
-func (s *Service) grant(q *profile.TokenRequest) (map[string]any, []string, *profile.TokenError) {
+// that is not could have a token too "as long as the NRF is able to authenticate
+// and authorize" it (§13.4.1.1.1): we do not do that, also with TLS.
+func (s *Service) grant(q *profile.TokenRequest, peer *sbi.Peer) (map[string]any, []string, *profile.TokenError) {
 	unknown := func(name string) *profile.TokenError {
 		return &profile.TokenError{Code: "invalid_client", Description: "no NF is registered with this " + name, Why: name}
 	}
 	consumer, ok := s.Get(q.ID)
 	if !ok {
 		return nil, nil, unknown("nfInstanceId")
+	}
+	// §5.4.2.2.1: "The NRF may verify that the input attributes (e.g. NF type) in the
+	// access token request match with the corresponding ones in the public key
+	// certificate of the NF service consumer", otherwise invalid_client. The nfType
+	// of the request has to be that of the profile (Grant).
+	if why := peer.Refuses(consumer.Profile.ID, consumer.Profile.Type); why != "" {
+		return nil, nil, &profile.TokenError{Code: "invalid_client", Description: why, Why: "certificate"}
 	}
 	var source *profile.Profile
 	if q.SourceID != "" {
@@ -123,6 +132,9 @@ func (s *Service) grant(q *profile.TokenRequest) (map[string]any, []string, *pro
 	var all []*profile.Profile
 	for _, i := range s.All() {
 		all = append(all, i.Profile)
+	}
+	if s.Own != nil {
+		all = append(all, s.Own)
 	}
 	return q.Grant(all, consumer.Profile, source)
 }

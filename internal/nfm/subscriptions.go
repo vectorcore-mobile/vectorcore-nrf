@@ -1,6 +1,10 @@
 package nfm
 
-import "net/http"
+import (
+	"net/http"
+
+	"vectorcore-nrf/internal/sbi"
+)
 
 // subscribe creates a subscription (§5.2.2.5.2, §6.1.3.4.3.1).
 func (s service) subscribe(w http.ResponseWriter, r *http.Request) {
@@ -12,7 +16,7 @@ func (s service) subscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	id, answer, err := s.Subs.Subscribe(body)
+	id, answer, err := s.Subs.Subscribe(body, sbi.PeerOf(r).Check)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -32,7 +36,7 @@ func (s service) extend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	answer, err := s.Subs.Extend(r.PathValue("subscriptionID"), body)
+	answer, err := s.Subs.Extend(r.PathValue("subscriptionID"), body, sbi.PeerOf(r).Check)
 	switch {
 	case err != nil:
 		s.fail(w, err)
@@ -48,7 +52,7 @@ func (s service) unsubscribe(w http.ResponseWriter, r *http.Request) {
 	if !noQuery(w, r) {
 		return
 	}
-	if err := s.Subs.Unsubscribe(r.PathValue("subscriptionID")); err != nil {
+	if err := s.Subs.Unsubscribe(r.PathValue("subscriptionID"), sbi.PeerOf(r).Check); err != nil {
 		s.fail(w, err)
 		return
 	}

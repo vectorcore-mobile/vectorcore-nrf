@@ -27,6 +27,7 @@ type Source struct {
 	Version, BuildDate string
 	StartedAt          time.Time
 	SBI                *sbi.Server
+	TLS                *sbi.TLS // nil without TLS
 	Store              *store.Store
 	Subs               *subs.Manager
 	Discovery          *disc.Service
@@ -47,10 +48,18 @@ type Status struct {
 	StartedAt     time.Time          `json:"started_at"`
 	InstanceID    string             `json:"instance_id" doc:"NF instance ID of this NRF."`
 	SBI           SBIStatus          `json:"sbi"`
+	TLS           TLSStatus          `json:"tls"`
 	Instances     InstanceStatus     `json:"instances"`
 	Discoveries   DiscoveryStatus    `json:"discoveries"`
 	Subscriptions SubscriptionStatus `json:"subscriptions"`
 	AccessTokens  TokenStatus        `json:"access_tokens"`
+}
+
+// TLSStatus is how the service based interface is protected.
+type TLSStatus struct {
+	Enabled            bool       `json:"enabled"`
+	ClientCertificates bool       `json:"client_certificates" doc:"The NFs must show who they are."`
+	CertificateExpires *time.Time `json:"certificate_expires,omitempty" doc:"Of our own certificate."`
 }
 
 // SBIStatus is the state of the service based interface.
@@ -262,6 +271,9 @@ func (s Source) status() Status {
 	st.Discoveries = DiscoveryStatus{d.Found.Load(), d.Empty.Load(), d.Refused.Load()}
 	st.Subscriptions = SubscriptionStatus{s.Subs.Count(), s.Subs.Pending(), n.Delivered.Load(), n.Refused.Load(), n.Failed.Load()}
 	st.AccessTokens = TokenStatus{s.Tokens.Key != nil, s.Tokens.Issued.Load(), s.Tokens.Refused.Load()}
+	if s.TLS != nil {
+		st.TLS = TLSStatus{true, s.TLS.Verified, &s.TLS.Leaf.NotAfter}
+	}
 	return st
 }
 
@@ -311,6 +323,11 @@ func (s Source) metrics(w io.Writer) {
 	head("nrf_access_tokens_total", "counter", "Answers to access token requests.")
 	fmt.Fprintf(w, "nrf_access_tokens_total{result=\"issued\"} %d\nnrf_access_tokens_total{result=\"refused\"} %d\n",
 		st.AccessTokens.Issued, st.AccessTokens.Refused)
+	expires := int64(0)
+	if e := st.TLS.CertificateExpires; e != nil {
+		expires = e.Unix()
+	}
+	one("nrf_tls_certificate_expires_seconds", "gauge", "When our certificate ends, in Unix time; 0 without TLS.", "", expires)
 }
 
 // Page selects a part of a list. It is exported, as huma sets no defaults in an

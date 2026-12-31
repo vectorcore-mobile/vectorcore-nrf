@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"vectorcore-nrf/internal/jsondoc"
+	"vectorcore-nrf/internal/logs"
 	"vectorcore-nrf/internal/profile"
 	"vectorcore-nrf/internal/sbi"
 	"vectorcore-nrf/internal/store"
@@ -66,6 +67,24 @@ func (s service) fail(w http.ResponseWriter, err error) {
 	sbi.WriteProblem(w, *p)
 }
 
+// own checks that the sender may change this NF instance. If its certificate has
+// only a type, it cannot at least take the place of an NF of another one.
+func (s service) own(r *http.Request, id string) error {
+	i, ok := s.Store.Get(id)
+	if !ok {
+		return sbi.PeerOf(r).Check(id, "")
+	}
+	return sbi.PeerOf(r).Check(id, i.Profile.Type)
+}
+
+// refused answers an NF whose certificate is of another NF. TS 33.501 §13.3.1.3:
+// "After successful authentication between NRF and NF, the NRF shall decide
+// whether the NF is authorized to perform discovery and registration."
+func (s service) refused(w http.ResponseWriter, r *http.Request, err error) {
+	s.Log.Warn("NF refused", "err", err, "method", r.Method, "path", logs.Clip(r.URL.Path), "certificate", logs.Clip(sbi.PeerOf(r).Name))
+	s.fail(w, err)
+}
+
 func write(w http.ResponseWriter, status int, mediaType, etag string, body []byte) {
 	w.Header().Set("Content-Type", mediaType)
 	if etag != "" {
@@ -115,6 +134,14 @@ func (s service) put(w http.ResponseWriter, r *http.Request) {
 			Detail: "the ID in the profile is not the one in the URI", InvalidParams: []sbi.InvalidParam{{Param: "/nfInstanceId"}}})
 		return
 	}
+	err = s.own(r, p.ID)
+	if err == nil {
+		err = sbi.PeerOf(r).Check(p.ID, p.Type)
+	}
+	if err != nil {
+		s.refused(w, r, err)
+		return
+	}
 	i, created, err := s.Store.Put(p, sbi.ListHeader(r, "If-Match"))
 	if err != nil {
 		s.fail(w, err)
@@ -138,7 +165,13 @@ func (s service) patch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	i, _, err := s.Store.Patch(r.PathValue("nfInstanceID"), sbi.ListHeader(r, "If-Match"), body)
+	peer, id := sbi.PeerOf(r), r.PathValue("nfInstanceID")
+	if err := s.own(r, id); err != nil {
+		s.refused(w, r, err)
+		return
+	}
+	i, _, err := s.Store.Patch(id, sbi.ListHeader(r, "If-Match"), body,
+		func(p *profile.Profile) error { return peer.Check(p.ID, p.Type) }) // a patch can change the type
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -179,6 +212,10 @@ func (s service) isHeartbeat(body []byte) bool {
 // remove deregisters an NF instance (§5.2.2.4.1).
 func (s service) remove(w http.ResponseWriter, r *http.Request) {
 	if !noQuery(w, r) {
+		return
+	}
+	if err := s.own(r, r.PathValue("nfInstanceID")); err != nil {
+		s.refused(w, r, err)
 		return
 	}
 	if err := s.Store.Remove(r.PathValue("nfInstanceID"), sbi.ListHeader(r, "If-Match")); err != nil {

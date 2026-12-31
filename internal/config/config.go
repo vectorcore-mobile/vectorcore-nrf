@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strings"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -63,6 +64,16 @@ type SBI struct {
 	ReadTimeout    Duration `yaml:"read_timeout"`
 	WriteTimeout   Duration `yaml:"write_timeout"`
 	IdleTimeout    Duration `yaml:"idle_timeout"`
+	TLS            TLS      `yaml:"tls"`
+}
+
+// TLS is the "sbi.tls" section.
+type TLS struct {
+	CertFile    *string `yaml:"cert_file"` // "" for no TLS
+	KeyFile     *string `yaml:"key_file"`
+	CAFile      *string `yaml:"ca_file"`
+	ClientCerts *bool   `yaml:"client_certificates"`
+	Identity    string  `yaml:"identity"`
 }
 
 // NFManagement is the "nf_management" section: the registered NFs.
@@ -224,6 +235,17 @@ func (c *Config) validate() error {
 	timeout("sbi.read_timeout", c.SBI.ReadTimeout)
 	timeout("sbi.write_timeout", c.SBI.WriteTimeout)
 	timeout("sbi.idle_timeout", c.SBI.IdleTimeout)
+	switch t := c.SBI.TLS; {
+	case t.CertFile == nil || t.KeyFile == nil || t.CAFile == nil || t.ClientCerts == nil || t.Identity == "":
+		add(`sbi.tls needs cert_file, key_file, ca_file ("" for no TLS), client_certificates (true or false) and identity`)
+	case t.Identity != "instance" && t.Identity != "type" && t.Identity != "none":
+		add("sbi.tls.identity must be instance, type or none")
+	case *t.CertFile == "" && *t.KeyFile == "" && *t.CAFile == "":
+	case *t.CertFile == "" || *t.KeyFile == "" || *t.CAFile == "":
+		add("sbi.tls needs all of cert_file, key_file and ca_file, or none")
+	case !strings.HasPrefix(c.SBI.APIRoot, "https://"):
+		add("sbi.api_root must be https:// with sbi.tls")
+	}
 
 	n := c.NFManagement
 	if len(n.PLMNs) < 1 || len(n.PLMNs) > maxPLMNs {

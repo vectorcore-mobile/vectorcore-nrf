@@ -196,7 +196,7 @@ func TestSubscriptions(t *testing.T) {
 		if x := read[Subscriptions](t, n, "/subscriptions"); x.Total != 0 || x.Subscriptions == nil {
 			t.Errorf("%+v", x)
 		}
-		id, _, err := n.Subs.Subscribe([]byte(`{"nfStatusNotificationUri":"http://192.0.2.9/notify","reqNfType":"AMF","subscrCond":{"nfType":"SMF"}}`))
+		id, _, err := n.Subs.Subscribe([]byte(`{"nfStatusNotificationUri":"http://192.0.2.9/notify","reqNfType":"AMF","subscrCond":{"nfType":"SMF"}}`), func(string, string) error { return nil })
 		if err != nil {
 			t.Fatal(err)
 		}

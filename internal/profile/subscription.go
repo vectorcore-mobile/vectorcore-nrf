@@ -175,7 +175,12 @@ func readCond(a at, v any) *Cond {
 
 // groups returns the group IDs of the NF.
 func (p *Profile) groups() []string {
-	out := slices.Clone(p.Groups)
+	var out []string
+	for _, i := range p.Infos {
+		if i.GroupID != "" {
+			out = append(out, i.GroupID)
+		}
+	}
 	for _, l := range [][]UserInfo{p.UDM, p.UDR, p.AUSF, p.PCF} {
 		for _, i := range l {
 			if i.GroupID != "" {

@@ -438,3 +438,44 @@ func TestBodiesAreReleased(t *testing.T) {
 		expect(t, n.do("PATCH", uri, pad+"{"), 400, "INVALID_MSG_FORMAT")
 	}
 }
+
+// By its certificate, an NF can do things only as itself: TS 33.501 §13.1.0, "The
+// identities in the end entity certificates shall be used for authentication and
+// policy checks".
+func TestCertificate(t *testing.T) {
+	n := start(t)
+	as := func(id, nfType string) nrf {
+		return nrf{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			n.ServeHTTP(w, sbi.WithPeer(r, &sbi.Peer{IDs: []string{id}, Types: []string{nfType}}))
+		}), n.store}
+	}
+	smf, other := as(number(1), "SMF"), as(number(2), "SMF")
+	uri, body := base+"/"+number(1), `{"nfInstanceId":"`+number(1)+`","nfType":"SMF","nfStatus":"REGISTERED","ipv4Addresses":["192.0.2.1"]}`
+	const js, patch = "application/json", "application/json-patch+json"
+	const heartbeat = `[{"op":"replace","path":"/nfStatus","value":"REGISTERED"}]`
+	expect(t, other.do("PUT", uri, body, "Content-Type", js), 403, "")
+	expect(t, as(number(1), "AMF").do("PUT", uri, body, "Content-Type", js), 403, "")
+	expect(t, smf.do("PUT", uri, body, "Content-Type", js), 201, "")
+	expect(t, other.do("PUT", uri, body, "Content-Type", js), 403, "")
+	expect(t, other.do("PATCH", uri, heartbeat, "Content-Type", patch), 403, "")
+	expect(t, smf.do("PATCH", uri, heartbeat, "Content-Type", patch), 204, "")
+	expect(t, smf.do("PATCH", uri, `[{"op":"replace","path":"/nfType","value":"UDM"}]`, "Content-Type", patch), 403, "")
+	expect(t, other.do("DELETE", uri, ""), 403, "")
+	if i, ok := n.store.Get(number(1)); !ok || i.Profile.Type != "SMF" {
+		t.Error(ok, i)
+	}
+	sub := `{"nfStatusNotificationUri":"http://192.0.2.1/","reqNfType":"SMF","reqNfInstanceId":"` + number(1) + `","subscrCond":{"nfType":"AMF"}}`
+	expect(t, other.do("POST", subscriptions, sub, "Content-Type", js), 403, "")
+	w := smf.do("POST", subscriptions, sub, "Content-Type", js)
+	expect(t, w, 201, "")
+	at := strings.TrimPrefix(w.Header().Get("Location"), apiRoot)
+	expect(t, other.do("PATCH", at, `[{"op":"replace","path":"/validityTime","value":"2999-01-01T00:00:00Z"}]`, "Content-Type", patch), 403, "")
+	expect(t, other.do("DELETE", at, ""), 403, "")
+	expect(t, smf.do("DELETE", at, ""), 204, "")
+	typeOnly := nrf{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n.ServeHTTP(w, sbi.WithPeer(r, &sbi.Peer{Types: []string{"AMF"}}))
+	}), n.store}
+	expect(t, typeOnly.do("PUT", uri, strings.Replace(body, "SMF", "AMF", 1), "Content-Type", js), 403, "")
+	expect(t, typeOnly.do("DELETE", uri, ""), 403, "")
+	expect(t, as(number(9), "SCP").do("DELETE", uri, ""), 204, "") // for the SMF
+}

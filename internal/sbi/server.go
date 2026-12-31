@@ -35,8 +35,9 @@ type Server struct {
 	failed   chan error
 }
 
-// Start listens on addr and serves h. name is for the Server header.
-func Start(addr, name string, h http.Handler, l Limits, log *slog.Logger) (*Server, error) {
+// Start listens on addr and serves h, with TLS if t is not nil. name is for the
+// Server header.
+func Start(addr, name string, h http.Handler, l Limits, t *TLS, log *slog.Logger) (*Server, error) {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("sbi: %w", err)
@@ -45,7 +46,11 @@ func Start(addr, name string, h http.Handler, l Limits, log *slog.Logger) (*Serv
 	// TS 29.500 §5.2.1: HTTP/2 "shall be used". Without TLS the client starts with
 	// it at once (prior knowledge, RFC 9113 §3.3); HTTP/1.1 is not served.
 	var p http.Protocols
-	p.SetUnencryptedHTTP2(true)
+	p.SetUnencryptedHTTP2(t == nil)
+	p.SetHTTP2(t != nil)
+	if t != nil {
+		h = t.identify(h)
+	}
 	s.http = &http.Server{
 		Handler:   s.count(name, limitBody(h, l.MaxBodyBytes), log),
 		Protocols: &p,
@@ -59,8 +64,15 @@ func Start(addr, name string, h http.Handler, l Limits, log *slog.Logger) (*Serv
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
 	limited := &limitListener{Listener: ln, max: int64(l.MaxConnections), timeout: l.ReadTimeout, c: &s.Counters}
+	serve := s.http.Serve
+	if t != nil {
+		// net/http has a time limit for the handshake, and HTTP/2 for the preface.
+		limited.timeout = 0
+		s.http.TLSConfig = t.server.Clone()
+		serve = func(l net.Listener) error { return s.http.ServeTLS(l, "", "") }
+	}
 	go func() {
-		if err := s.http.Serve(limited); !errors.Is(err, http.ErrServerClosed) {
+		if err := serve(limited); !errors.Is(err, http.ErrServerClosed) {
 			s.failed <- fmt.Errorf("sbi: %w", err)
 		}
 	}()
@@ -114,7 +126,7 @@ func limitBody(next http.Handler, limit int64) http.Handler {
 type limitListener struct {
 	net.Listener
 	max     int64
-	timeout time.Duration // to receive the connection preface
+	timeout time.Duration // to receive the connection preface, or 0
 	c       *Counters
 }
 
@@ -125,8 +137,12 @@ func (l *limitListener) Accept() (net.Conn, error) {
 			return nil, err
 		}
 		if l.c.Open.Add(1) <= l.max {
-			_ = c.SetReadDeadline(time.Now().Add(l.timeout))
-			return &conn{Conn: c, open: &l.c.Open, preface: prefaceLen}, nil
+			x := &conn{Conn: c, open: &l.c.Open}
+			if l.timeout > 0 {
+				_ = c.SetReadDeadline(time.Now().Add(l.timeout))
+				x.preface = prefaceLen
+			}
+			return x, nil
 		}
 		l.c.Open.Add(-1)
 		l.c.Refused.Add(1)

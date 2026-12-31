@@ -101,7 +101,7 @@ func (n *nrf) expect(t testing.TB, query, want string) result {
 func TestAnswer(t *testing.T) {
 	n := start(t)
 	w := n.get(uri + "SMF")
-	if w.Code != 200 || w.Body.String() != `{"nfInstances":[],"nrfSupportedFeatures":"2000020","validityPeriod":30}` {
+	if w.Code != 200 || w.Body.String() != `{"nfInstances":[],"nrfSupportedFeatures":"4001F2FF5FE","validityPeriod":30}` {
 		t.Errorf("nothing found: %d %s", w.Code, w.Body)
 	}
 	n.put(t, 1, "SMF", "")
@@ -177,6 +177,55 @@ func TestPreferred(t *testing.T) {
 	n.expect(t, "SMF&preferred-nf-instances="+number(8), "1324")
 }
 
+// What is only preferred, together (§6.2.6.2.6 and table 6.2.3.2.3.1-1).
+func TestPreferences(t *testing.T) {
+	tai := func(tac string) string {
+		return url.QueryEscape(`{"plmnId":{"mcc":"001","mnc":"01"},"tac":"` + tac + `"}`)
+	}
+	smf := func(tac, info, more string) string {
+		area, _ := url.QueryUnescape(tai(tac))
+		return `,"smfInfo":{"sNssaiSmfInfoList":[{"sNssai":{"sst":1},"dnnSmfInfoList":[{"dnn":"a"}]}],"taiList":[` + area + `]` + info + `}` + more
+	}
+	version := func(v string) string {
+		return `,"nfServices":[{"serviceInstanceId":"s","serviceName":"x","scheme":"http","nfServiceStatus":"REGISTERED","versions":[{"apiVersionInUri":"v1","apiFullVersion":"` + v + `"}]}]`
+	}
+	n := start(t)
+	n.put(t, 1, "SMF", smf("000001", `,"pgwFqdn":"p.example"`, `,"locality":"north"`+version("1.1.0")))
+	n.put(t, 2, "SMF", smf("000001", `,"vsmfSupportInd":true`, `,"locality":"south"`+version("1.2.0")))
+	n.put(t, 3, "SMF", smf("000002", `,"vsmfSupportInd":false`, `,"locality":"south","collocatedNfInstances":[{"nfInstanceId":"`+number(9)+`","nfType":"MB_SMF"}]`))
+	is := func(query, want string, ind ...string) {
+		t.Helper()
+		got := n.expect(t, "SMF&"+query, want).PreferredSearch
+		for _, x := range ind {
+			name, value, _ := strings.Cut(x, "=")
+			if v, there := got[name]; !there || fmt.Sprint(v) != value {
+				t.Errorf("%s: %s in %v", query, x, got)
+			}
+		}
+		if len(got) != len(ind) {
+			t.Errorf("%s: %v", query, got)
+		}
+	}
+	// NOTE 20: those that fit, or if there are none the others.
+	is("preferred-pgw-ind=true", "1", "preferredPgwMatchInd=true")
+	is("preferred-pgw-ind=false", "23", "preferredPgwMatchInd=true")
+	is("preferred-pgw-ind=true&preferred-locality=south", "1", "preferredPgwMatchInd=true", "preferredLocalityMatchInd=false", "otherLocalityInd=true")
+	is("exclude-nfinst-list="+number(1)+"&preferred-pgw-ind=true", "23", "preferredPgwMatchInd=false")
+	// NOTE 15: "explicitly indicated support", or those that "not registered" it.
+	is("vsmf-support-ind=true", "2")
+	is("exclude-nfinst-list="+number(2)+"&vsmf-support-ind=true", "1")
+	is("preferred-full-plmn=true", "123", "preferredFullPlmnMatchInd=false")
+	is("preferred-collocated-nf-types=MB_SMF", "312", "preferredCollocatedNfTypeInd=false")
+	is("preferred-api-versions="+url.QueryEscape(`{"x":">=1.2.0"}`), "213", "preferredApiVersionsMatchInd=true", "otherApiVersionsInd=true")
+	is("preferred-api-versions="+url.QueryEscape(`{"x":"^2"}`), "123", "preferredApiVersionsMatchInd=false", "otherApiVersionsInd=true")
+	// "candidate matching the higher precedence preference query parameter should have
+	// higher priority".
+	is("preferred-tai="+tai("000002")+"&preferred-locality=north&preferences-precedence=preferred-locality,preferred-tai", "132",
+		"preferredTaiMatchInd=false", "preferredLocalityMatchInd=true", "otherLocalityInd=true")
+	is("preferred-tai="+tai("000002")+"&preferred-locality=north", "3", "preferredTaiMatchInd=true", "preferredLocalityMatchInd=false", "otherLocalityInd=true")
+	is("preferred-tai="+tai("000002")+"&dnn=none", "", "preferredTaiMatchInd=false")
+}
+
 // NOTE 1 and the example of §6.1.6.2.11: A is the backup if C fails, B if it is
 // removed as planned.
 func TestBackupAMF(t *testing.T) {
@@ -233,7 +282,7 @@ func TestSuspended(t *testing.T) {
 		time.Sleep(1)
 		synctest.Wait()
 		n.expect(t, "SMF", "")
-		if _, _, err := n.store.Patch(number(1), "", []byte(`[{"op":"replace","path":"/nfStatus","value":"REGISTERED"}]`)); err != nil {
+		if _, _, err := n.store.Patch(number(1), "", []byte(`[{"op":"replace","path":"/nfStatus","value":"REGISTERED"}]`), nil); err != nil {
 			t.Fatal(err)
 		}
 		n.expect(t, "SMF", "1")
@@ -244,9 +293,9 @@ func TestIgnoredIsLoggedOnce(t *testing.T) {
 	n := start(t)
 	n.put(t, 1, "UPF", "")
 	for range 3 {
-		n.expect(t, "UPF&smf-serving-area=x", "1")
+		n.expect(t, "UPF&hnrf-uri=x", "1")
 	}
-	if c := strings.Count(n.log.String(), "smf-serving-area"); c != 1 {
+	if c := strings.Count(n.log.String(), "hnrf-uri"); c != 1 {
 		t.Errorf("%d lines: %s", c, n.log)
 	}
 	for i := range 1000 {
@@ -269,5 +318,25 @@ func TestManyLeft(t *testing.T) {
 	}
 	if n.left.amfs[profile.GUAMI{AMFID: fmt.Sprint(maxLeft)}] != profile.BackupRemoval {
 		t.Error("the newest was forgotten")
+	}
+}
+
+// §5.3.2.2.2: "If the NF Service Consumer is not allowed to discover the NF
+// services for the requested NF type [...] 403".
+func TestCertificate(t *testing.T) {
+	n := start(t)
+	n.put(t, 1, "SMF", "")
+	inner := n.Handler
+	n.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		inner.ServeHTTP(w, sbi.WithPeer(r, &sbi.Peer{IDs: []string{number(5)}, Types: []string{"AMF"}}))
+	})
+	const uri = "/nnrf-disc/v1/nf-instances?target-nf-type=SMF&requester-nf-type="
+	for more, status := range map[string]int{"AMF": 200, "PCF": 403, "AMF&requester-nf-instance-id=" + number(5): 200, "AMF&requester-nf-instance-id=" + number(6): 403} {
+		if w := n.get(uri + more); w.Code != status {
+			t.Error(more, w.Code, w.Body)
+		}
+	}
+	if n.Counters.Refused.Load() != 2 {
+		t.Error(n.Counters.Refused.Load())
 	}
 }

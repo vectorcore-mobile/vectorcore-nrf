@@ -15,15 +15,16 @@ import (
 	"sync/atomic"
 
 	"vectorcore-nrf/internal/jsondoc"
+	"vectorcore-nrf/internal/logs"
 	"vectorcore-nrf/internal/profile"
 	"vectorcore-nrf/internal/sbi"
 	"vectorcore-nrf/internal/store"
 )
 
-// Features are those we have (§6.2.9): Service-Map (6), and
-// Query-SBIProtoc17-Ext1 (26), the exclude-... parameters. Of others we support
-// a part of the parameters, which is not enough to name them (NOTE 1).
-const Features = "2000020"
+// Features are those we have (§6.2.9): all but Complex-Query (1), Enh-NF-Discovery
+// (10), SCPDRI (12), Query-ENPN (21), NRFSET (23) and Query-Nw-Resolution (24). Of
+// Query-ENPN we lack target-hni, and part of a feature is not enough to name it (NOTE 1).
+const Features = "4001F2FF5FE"
 
 // Config sets up the service. Every field is required.
 type Config struct {
@@ -123,10 +124,10 @@ func (s *Service) role(g profile.GUAMI, all []store.Instance) profile.Role {
 	return s.left.amfs[g]
 }
 
-// found is a match and how it is ranked.
+// found is a match and which of the preferences it fits.
 type found struct {
 	*profile.Match
-	id, tai, locality bool
+	fits []bool
 }
 
 // Find returns the matches, the best first, and what preferredSearch says.
@@ -142,7 +143,6 @@ func (s *Service) find(q *profile.Search, reject func(p *profile.Profile, why st
 		role = s.role(*q.GUAMI, all)
 	}
 	var fs []found
-	ids, tais, localities := 0, 0, 0
 	for _, i := range all {
 		m, why := q.Match(i.Profile, role)
 		if m == nil {
@@ -150,47 +150,49 @@ func (s *Service) find(q *profile.Search, reject func(p *profile.Profile, why st
 			continue
 		}
 		f := found{Match: m}
-		f.id, f.tai, f.locality = q.Prefers(m)
+		for i := range q.Preferences {
+			f.fits = append(f.fits, q.Fits(&q.Preferences[i], m.Profile))
+		}
 		fs = append(fs, f)
 	}
-	keep := func(n *int, why string, is func(found) bool) {
-		if slices.ContainsFunc(fs, is) {
+	for i, x := range q.Preferences {
+		fits := func(f found) bool { return f.fits[i] }
+		if x.Only && slices.ContainsFunc(fs, fits) {
 			fs = slices.DeleteFunc(fs, func(f found) bool {
-				if !is(f) {
-					reject(f.Profile, why)
+				if !fits(f) {
+					reject(f.Profile, x.Name)
 				}
-				return !is(f)
+				return !fits(f)
 			})
-			*n = len(fs)
 		}
 	}
-	// NOTE 8: if preferred instances match "the NRF shall return the corresponding
-	// NF profiles; otherwise [...] a list of candidate NF profiles".
-	keep(&ids, "preferred-nf-instances", func(f found) bool { return f.id })
-	// "or the NRF shall return NF profiles not matching the TAI if no NF profile is
-	// found matching the TAI".
-	keep(&tais, "preferred-tai", func(f found) bool { return f.tai })
 	// The order has no meaning in the text, but it decides who is left out by a
-	// limit: first the preferred locality, then the lowest priority value and load.
-	// By the ID in the end, so that the same answer has the same entity tag.
+	// limit: first what is preferred, then the lowest priority value and load. By
+	// the ID in the end, so that the same answer has the same entity tag.
 	slices.SortStableFunc(fs, func(a, b found) int {
-		return cmp.Or(-compareBool(a.locality, b.locality), compareRating(a.Profile, b.Profile))
+		return cmp.Or(-slices.CompareFunc(a.fits, b.fits, compareBool), compareRating(a.Profile, b.Profile))
 	})
 	for _, f := range fs {
 		list = append(list, f.Match)
-		if f.locality {
-			localities++
+	}
+	for i, x := range q.Preferences { // §6.2.6.2.6
+		if x.Match == "" {
+			continue
 		}
-	}
-	if q.PreferredTAI != nil || q.PreferredLocality != "" {
-		preferred = map[string]any{} // §6.2.6.2.6
-	}
-	if q.PreferredTAI != nil {
-		preferred["preferredTaiMatchInd"] = tais > 0
-	}
-	if q.PreferredLocality != "" {
-		preferred["preferredLocalityMatchInd"] = localities > 0
-		preferred["otherLocalityInd"] = localities < len(fs)
+		n := 0
+		for _, f := range fs {
+			if f.fits[i] {
+				n++
+			}
+		}
+		if preferred == nil {
+			preferred = map[string]any{}
+		}
+		if x.Other == "" {
+			preferred[x.Match] = n > 0 && n == len(fs)
+			continue
+		}
+		preferred[x.Match], preferred[x.Other] = n > 0, n < len(fs)
 	}
 	return list, preferred, role
 }
@@ -222,12 +224,14 @@ func compareRating(a, b *profile.Profile) int {
 func (s *Service) get(w http.ResponseWriter, r *http.Request) {
 	q, err := profile.ParseSearch(r.URL.RawQuery, s.PLMNs)
 	if err != nil {
-		var p *sbi.Problem
-		if !errors.As(err, &p) {
-			p = &sbi.Problem{Status: http.StatusInternalServerError, Cause: "SYSTEM_FAILURE"}
-		}
 		s.Counters.Refused.Add(1)
-		sbi.WriteProblem(w, *p)
+		s.fail(w, err)
+		return
+	}
+	if err := sbi.PeerOf(r).Check(q.Requester.ID, q.Requester.NFType); err != nil {
+		s.Counters.Refused.Add(1)
+		s.Log.Warn("discovery refused", "err", err, "requester", q.Requester.NFType, "certificate", logs.Clip(sbi.PeerOf(r).Name))
+		s.fail(w, err)
 		return
 	}
 	s.warn(q)
@@ -255,6 +259,14 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) {
 	}
 	h.Set("Content-Type", "application/json")
 	_, _ = w.Write(body)
+}
+
+func (s *Service) fail(w http.ResponseWriter, err error) {
+	var p *sbi.Problem
+	if !errors.As(err, &p) {
+		p = &sbi.Problem{Status: http.StatusInternalServerError, Cause: "SYSTEM_FAILURE"}
+	}
+	sbi.WriteProblem(w, *p)
 }
 
 // answer makes the SearchResult (§6.2.6.2.2) with as many instances as limit and

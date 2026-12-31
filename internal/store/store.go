@@ -167,7 +167,7 @@ func (s *Store) Put(p *profile.Profile, ifMatch string) (i Instance, created boo
 // ifMatch is the If-Match header, or "". changed is false if the profile is the
 // same as before. The error is a *sbi.Problem; the instance is then unchanged,
 // and its time still runs.
-func (s *Store) Patch(id, ifMatch string, patch []byte) (i Instance, changed bool, err error) {
+func (s *Store) Patch(id, ifMatch string, patch []byte, allow func(*profile.Profile) error) (i Instance, changed bool, err error) {
 	e := s.find(id)
 	if e == nil {
 		return Instance{}, false, notFound()
@@ -180,6 +180,11 @@ func (s *Store) Patch(id, ifMatch string, patch []byte) (i Instance, changed boo
 		n, err := prev.Patch(patch, s.cfg.Profile)
 		if err != nil {
 			return nil, err
+		}
+		if allow != nil {
+			if err := allow(n); err != nil {
+				return nil, err
+			}
 		}
 		return s.complete(n, prev)
 	})

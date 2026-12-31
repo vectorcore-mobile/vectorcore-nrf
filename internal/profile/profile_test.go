@@ -77,7 +77,7 @@ func TestKnownNFs(t *testing.T) {
 	}
 	plmn := PLMN{MCC: "001", MNC: "01"}
 	want := SMFInfo{
-		Slices: []SMFSlice{{SNSSAI{SST: 1}, []string{"internet"}}, {SNSSAI{SST: 1, SD: "0000ab"}, []string{"ims"}}},
+		Slices: []Slice{{SNSSAI: SNSSAI{SST: 1}, DNNs: []DNN{{Name: "internet"}}}, {SNSSAI: SNSSAI{SST: 1, SD: "0000ab"}, DNNs: []DNN{{Name: "ims"}}}},
 		Area:   Area{[]TAI{{plmn, "00000a"}}, []TAIRange{{plmn, []Range{{Start: "000010", End: "0000ff"}}}}},
 	}
 	if len(smf.SMF) != 1 || !reflect.DeepEqual(smf.SMF[0], want) {

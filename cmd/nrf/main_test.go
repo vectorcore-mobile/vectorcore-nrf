@@ -52,7 +52,7 @@ func TestRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := strings.NewReplacer("192.0.2.10:7777", sbi, "127.0.0.1:8080", management,
-		`  file: ""`, "  file: "+logFile, `key_file: ""`, "key_file: "+keyFile, "/var/lib/vectorcore/nrf/nrf.json", filepath.Join(dir, "nrf.json")).Replace(string(b))
+		`  file: ""`, "  file: "+logFile, "\n  key_file: \"\"", "\n  key_file: "+keyFile, "/var/lib/vectorcore/nrf/nrf.json", filepath.Join(dir, "nrf.json")).Replace(string(b))
 	path := filepath.Join(dir, "nrf.yaml")
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		t.Fatal(err)

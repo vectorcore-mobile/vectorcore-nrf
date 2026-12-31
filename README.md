@@ -4,7 +4,7 @@
 
 > [!WARNING]
 > **Under development.** NFs can register, find each other and are told about changes. Tried with an
-> Open5GS core, also with user traffic. Access tokens are built, but there is no TLS. See [Status](#status).
+> Open5GS core, also with user traffic. Access tokens and TLS with client certificates are built. See [Status](#status).
 
 The 5G Core Network Repository Function (NRF) of VectorCore, written in Go. Network functions
 (NFs) register with the NRF, keep their registration alive with heartbeats, find each other
@@ -34,7 +34,8 @@ These are there for Open5GS only. An NF of VectorCore must not depend on them: i
 | NF discovery (`nnrf-disc`) | Built; tried with the AMF and AUSF of Open5GS and the AUSF of vectorcore-hss |
 | Read-only management API, with an explanation of why an NF was or was not discovered; Prometheus metrics | Built |
 | OAuth2 access tokens (`nnrf-oauth2`), off without a key | Built; tried with vectorcore-hss (AUSF and UDM). Open5GS NFs do not use them |
-| TLS with client certificates; more discovery parameters | Planned, phase 3 |
+| TLS with client certificates, off without a certificate | Built; tried with a whole core of Open5GS (AMF, SMF, NSSF, SCP) and vectorcore-hss (`585e7a3`), all with client certificates, direct and through the SCP |
+| Discovery parameters for a whole 5GC (BSF, UPF, CHF, HSS, NEF, NWDAF, LMF, SCP, SEPP and others) | Built and unit tested only: no such NF was there to try them with |
 | Read-only status page | Optional, last |
 
 Tried with Open5GS 2.8.0 (`157f611`): AMF, SMF, NSSF and SCP, with vectorcore-hss as UDM, UDR, PCF and
@@ -50,14 +51,15 @@ compressed bodies in notifications.
 
 For discovery: `complex-query` (refused with 400), stored searches, `noProfileMatchInfo`, the priorities
 an NRF may set for `preferred-locality`, and 403 for a type of NF a requester may not discover (the
-answer is an empty list). Every parameter that is not in `internal/profile/search.go` is ignored, as the
-standard asks, and logged once as a warning: the answer can then have NFs that do not fit. That is also
-so for a parameter about a type of NF whose data we do not read, such as `dnn` for a UPF, BSF or CHF. A
+answer is an empty list). Of the query parameters, all of Release 17 are supported but five: `complex-query`; `hnrf-uri`,
+`nrf-disc-uri` and `target-nw-resolution`, which need another NRF; and `target-hni`. These, except the first, and unknown ones are
+ignored, as the standard asks, and logged once as a warning: the answer can then have NFs that do not fit. That is also so for a
+parameter with a type of NF it is not for, such as `supi` for an AMF. A
 UDM, UDR, AUSF or PCF that registers with a `groupId` and no ranges is not found by `supi` or `gpsi`: the
 NRF does not know who is in the group.
 
-For access tokens: the NRF gives them out, but does not ask for or check them on its own services (`nnrf-nfm`,
-`nnrf-disc`), and gives none for these. The client credentials assertion (`3gpp-Sbi-Client-Credentials`) is not checked. The
+For access tokens: the NRF gives them out, also for its own services (`nnrf-nfm`, `nnrf-disc`), and checks one that comes
+with a request to them, but does not insist on one. The client credentials assertion (`3gpp-Sbi-Client-Credentials`) is not checked. The
 only signature is ES256. A request for another PLMN with `hnrfAccessTokenUri` is refused.
 
 Not planned for now: other PLMNs (roaming, hNRF), NRF hierarchy and forwarding, shared data,
@@ -77,7 +79,7 @@ The [operator manual](docs/manual.md) explains installation, every setting, the 
 and what to do when something is wrong. A systemd unit is in [systemd/](systemd/vectorcore-nrf.service). `make test` runs gofmt, vet and the tests with the race
 detector; `make fuzz` runs the fuzz tests.
 
-The NFs use `sbi.listen` with HTTP/2 without TLS (prior knowledge). The management port has:
+The NFs use `sbi.listen` with HTTP/2, with TLS or without (prior knowledge). The management port has:
 
 | Path | What |
 |---|---|
@@ -104,9 +106,16 @@ curl 'http://127.0.0.1:8080/api/v1/discovery/explain?target-nf-type=SMF&requeste
 
 ## Security
 
-Until TLS with client certificates is built, an NF's identity is only what it claims: anyone who
+Without TLS client certificates (`sbi.tls`, off in the example) an NF's identity is only what it claims: anyone who
 can reach the NRF can register, change or remove an NF, and get an access token as that NF. Tokens let a producer see
-what the NRF allows; without TLS they do not prove who asks, and can be read on the way. The management API has no login,
+what the NRF allows; without TLS they do not prove who asks, and can be read on the way.
+
+With them, an NF can register, change and remove only itself, and get tokens only for itself, as far as its certificate
+tells who it is (`sbi.tls.identity`). Open5GS NFs can only show their type. A certificate with the type SCP may
+act for every NF. There is no check of revoked certificates (CRL, OCSP), and of TLS 1.2 the suite with DHE that
+TS 33.210 §6.2.3 makes mandatory is not there: Go does not have it.
+
+The management API has no login,
 and shows all profiles and subscriptions and the logs.
 Keep both on trusted networks.
 
@@ -116,6 +125,8 @@ any address it can reach. Let the firewall decide where that is.
 
 Who can read the private key of the access tokens can make tokens for everything. The NRF does not start if other
 users can read the file, and never logs or shows the key or a whole token.
+
+The private key for TLS is treated the same.
 
 The state file holds the subscriptions and the profiles of the NFs. Only the user of the NRF can read it.
 

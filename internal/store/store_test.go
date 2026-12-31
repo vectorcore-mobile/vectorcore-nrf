@@ -122,7 +122,7 @@ func TestRegisterReplaceRemove(t *testing.T) {
 			t.Error("still there")
 		}
 		expectStatus(t, s.Remove(id, ""), 404, "")
-		_, _, err := s.Patch(id, "", []byte(heartbeat))
+		_, _, err := s.Patch(id, "", []byte(heartbeat), nil)
 		expectStatus(t, err, 404, "")
 		time.Sleep(time.Hour) // of the fake clock: no timer is left
 		r.expect(t)
@@ -153,7 +153,7 @@ func TestHeartbeat(t *testing.T) {
 		r.expect(t, "0 >REGISTERED")
 		for range 10 {
 			time.Sleep(15*time.Second - 1)
-			i, changed, err := s.Patch(id, "", []byte(heartbeat))
+			i, changed, err := s.Patch(id, "", []byte(heartbeat), nil)
 			if err != nil || changed || i.ETag != a.ETag {
 				t.Fatal("heartbeat:", changed, err)
 			}
@@ -172,14 +172,14 @@ func TestHeartbeat(t *testing.T) {
 		}
 
 		// A heartbeat brings it back, with the profile it had.
-		if i, changed, err := s.Patch(id, "", []byte(heartbeat)); err != nil || !changed || i.ETag != a.ETag {
+		if i, changed, err := s.Patch(id, "", []byte(heartbeat), nil); err != nil || !changed || i.ETag != a.ETag {
 			t.Error("after the suspension:", changed, err)
 		}
 		r.expect(t, "1 SUSPENDED>REGISTERED")
 
 		// A PATCH that fails is no sign of life.
 		time.Sleep(14 * time.Second)
-		if _, _, err := s.Patch(id, "", []byte(`[{"op":"remove","path":"/x"}]`)); err == nil {
+		if _, _, err := s.Patch(id, "", []byte(`[{"op":"remove","path":"/x"}]`), nil); err == nil {
 			t.Error("accepted")
 		}
 		time.Sleep(time.Second)
@@ -209,7 +209,7 @@ func TestOwnStatus(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, _, err := s.Patch(id, i.ETag, []byte(`[{"op":"replace","path":"/nfStatus","value":"`+status+`"}]`)); err != nil {
+			if _, _, err := s.Patch(id, i.ETag, []byte(`[{"op":"replace","path":"/nfStatus","value":"`+status+`"}]`), nil); err != nil {
 				t.Fatal(err)
 			}
 			r.forget()
@@ -238,7 +238,7 @@ func TestLoadTimeStamp(t *testing.T) {
 		}
 		time.Sleep(3 * time.Second)
 		do := func(ops string) (string, bool) {
-			i, changed, err := s.Patch(id, "", []byte(ops))
+			i, changed, err := s.Patch(id, "", []byte(ops), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -267,7 +267,7 @@ func TestIfMatch(t *testing.T) {
 	s, _ := open(t, config())
 	i, _ := put(t, s, nf(t, id, ""))
 	for header, ok := range map[string]bool{"": true, "*": true, i.ETag: true, `"x", ` + i.ETag: true, `"x"`: false, "W/" + i.ETag: false, strings.Trim(i.ETag, `"`): false} {
-		_, _, err := s.Patch(id, header, []byte(heartbeat))
+		_, _, err := s.Patch(id, header, []byte(heartbeat), nil)
 		if ok && err != nil {
 			t.Errorf("%s: %v", header, err)
 		}
@@ -313,7 +313,7 @@ func TestLimits(t *testing.T) {
 	a, _ := put(t, s, nf(t, id, ""))
 	r.forget()
 	big := func(n int) error {
-		_, _, err := s.Patch(id, "", []byte(`[{"op":"add","path":"/x","value":"`+strings.Repeat("x", n)+`"}]`))
+		_, _, err := s.Patch(id, "", []byte(`[{"op":"add","path":"/x","value":"`+strings.Repeat("x", n)+`"}]`), nil)
 		return err
 	}
 	room := cfg.MaxBytes - len(a.Profile.JSON()) - len(`,"x":""`)
@@ -325,7 +325,7 @@ func TestLimits(t *testing.T) {
 	if err := big(room); err != nil || s.bytes != cfg.MaxBytes {
 		t.Error("at the limit:", err, s.bytes)
 	}
-	if _, _, err := s.Patch(id, "", []byte(heartbeat)); err != nil {
+	if _, _, err := s.Patch(id, "", []byte(heartbeat), nil); err != nil {
 		t.Error("a heartbeat in a full store:", err)
 	}
 }
@@ -358,7 +358,7 @@ func TestConcurrent(t *testing.T) {
 	for range 8 {
 		wg.Go(func() {
 			for range 50 {
-				if _, _, err := s.Patch(number(0), "", []byte(`[{"op":"add","path":"/list/-","value":1}]`)); err != nil {
+				if _, _, err := s.Patch(number(0), "", []byte(`[{"op":"add","path":"/list/-","value":1}]`), nil); err != nil {
 					t.Error(err)
 				}
 				if _, _, err := s.Put(nf(t, number(1), ""), ""); err != nil {
