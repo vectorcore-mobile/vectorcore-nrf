@@ -198,7 +198,7 @@ TS 33.310 table 6.1.3c.3-1 makes the address of the CRL mandatory; put that of y
   registration (TS 29.510 table 6.1.6.2.3-1 NOTE 8). `5gc.ausf.udm_address` is then `https://<fqdn>:<port>`;
 - `5gc.sbi.tls_client_ca_file` makes its own server ask for certificates, and lets an NF use only the services for its type, such as `nudm-ueau`
   for the AUSF. **Set it:** without it anyone who reaches the UDM can ask for authentication vectors, because Open5GS NFs have no access tokens to
-  show. An SCP may use everything. A P-CSCF needs a certificate with the type `PCSCF` for N5; that of vectorcore-IMS has none yet.
+  show. An SCP may use everything. A P-CSCF needs a certificate with the type `PCSCF` for N5: `n5.tls_cert_file` in vectorcore-IMS (from `6f21359`).
 
 Together with Open5GS set `identity: type`. The HSS can then still act only as itself, because its certificate has the IDs.
 
