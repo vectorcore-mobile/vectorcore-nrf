@@ -188,8 +188,17 @@ TS 33.310 table 6.1.3c.3-1 makes the address of the CRL mandatory; put that of y
 - without the host of its notification URI in the `subjectAltName` an NF gets **no notifications**: the NRF refuses the connection
   (`subscriber not reached`).
 
-**vectorcore-hss** (`36afbe5`) has no client certificate, so it needs `client_certificates: false`. It trusts the CAs of the system. With a
-certificate for its own server it does not register, because it gives no FQDN for a service with `https` (TS 29.510 table 6.1.6.2.3-1 NOTE 8).
+**vectorcore-hss** (from `0ddf0e4`) is up to four NFs in one process, with one certificate:
+- it has the types `AUSF`, `PCF`, `UDM` and `UDR` (`a`, `b`, `c`, `d` under `[types]`, in this order), one `URI:urn:uuid:` for each of the four, and
+  the name of the host as `DNS:`;
+- the four IDs are `nf_instance_id` in `5gc.udm`, `5gc.pcf` and `5gc.ausf`, and `5gc.udm.udr_nf_instance_id`. One that is not set is new at every
+  start, and does not match the certificate then;
+- `5gc.sbi.client`: `tls_ca_file`, `tls_cert_file` and `tls_key_file`, for its requests;
+- for TLS on its own server `5gc.sbi.tls_cert_file`, `tls_key_file` (the same files) and `fqdn`. Without `fqdn` it logs a warning, and we refuse the
+  registration (TS 29.510 table 6.1.6.2.3-1 NOTE 8). `5gc.ausf.udm_address` is then `https://<fqdn>:<port>`;
+- its own server does not ask for client certificates: it does not know who calls it. Open5GS NFs have no access tokens to show either.
+
+Together with Open5GS set `identity: type`. The HSS can then still act only as itself, because its certificate has the IDs.
 
 **Not done.** Certificates are not checked against a CRL or OCSP: to lock one out, its CA has to go. They are read at the
 start only: restart the NRF for a new one. `nrf_tls_certificate_expires_seconds` tells when ours ends.
