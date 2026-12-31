@@ -166,6 +166,8 @@ cat > smf.ext <<'EOF'
 keyUsage = critical, digitalSignature
 extendedKeyUsage = clientAuth, serverAuth
 subjectAltName = DNS:smf.example.org, IP:192.0.2.4, URI:urn:uuid:c84792af-f99f-4eca-a17c-ed0c9699e225
+authorityKeyIdentifier = keyid
+crlDistributionPoints = URI:http://pki.example.org/ca.crl
 1.3.6.1.5.5.7.1.34 = ASN1:SEQUENCE:types
 [types]
 a = IA5STRING:SMF
@@ -173,6 +175,8 @@ EOF
 openssl req -new -key smf.key -subj "/C=US/O=5gc.mnc001.mcc001.3gppnetwork.org" -out smf.csr
 openssl x509 -req -in smf.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 365 -extfile smf.ext -out smf.crt
 ```
+
+TS 33.310 table 6.1.3c.3-1 makes the address of the CRL mandatory; put that of your CA. The NRF does not read it.
 
 **Open5GS** (`157f611`). The certificates it comes with (`make-certs.sh`) have only a name, no `subjectAltName`, ID or type. So:
 - make certificates as above, without the `URI:`, and set `identity: type`. An ID is not possible: an Open5GS NF makes a new one at
