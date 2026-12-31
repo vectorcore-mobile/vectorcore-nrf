@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 
 	"vectorcore-nrf/internal/jsondoc"
+	"vectorcore-nrf/internal/logs"
 	"vectorcore-nrf/internal/profile"
 	"vectorcore-nrf/internal/sbi"
 	"vectorcore-nrf/internal/store"
@@ -222,12 +223,14 @@ func compareRating(a, b *profile.Profile) int {
 func (s *Service) get(w http.ResponseWriter, r *http.Request) {
 	q, err := profile.ParseSearch(r.URL.RawQuery, s.PLMNs)
 	if err != nil {
-		var p *sbi.Problem
-		if !errors.As(err, &p) {
-			p = &sbi.Problem{Status: http.StatusInternalServerError, Cause: "SYSTEM_FAILURE"}
-		}
 		s.Counters.Refused.Add(1)
-		sbi.WriteProblem(w, *p)
+		s.fail(w, err)
+		return
+	}
+	if err := sbi.PeerOf(r).Check(q.Requester.ID, q.Requester.NFType); err != nil {
+		s.Counters.Refused.Add(1)
+		s.Log.Warn("discovery refused", "err", err, "requester", q.Requester.NFType, "certificate", logs.Clip(sbi.PeerOf(r).Name))
+		s.fail(w, err)
 		return
 	}
 	s.warn(q)
@@ -255,6 +258,14 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) {
 	}
 	h.Set("Content-Type", "application/json")
 	_, _ = w.Write(body)
+}
+
+func (s *Service) fail(w http.ResponseWriter, err error) {
+	var p *sbi.Problem
+	if !errors.As(err, &p) {
+		p = &sbi.Problem{Status: http.StatusInternalServerError, Cause: "SYSTEM_FAILURE"}
+	}
+	sbi.WriteProblem(w, *p)
 }
 
 // answer makes the SearchResult (§6.2.6.2.2) with as many instances as limit and

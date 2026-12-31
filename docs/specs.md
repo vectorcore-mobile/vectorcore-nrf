@@ -16,7 +16,9 @@ Clause numbers in the code refer to them.
 | RFC 6901, 6902 | | JSON Pointer, JSON Patch |
 | RFC 9110, 9111, 9113 | | HTTP semantics, caching, HTTP/2 |
 | RFC 9457 | | Problem details |
-| TS 33.210 | V17.2.0 | The signature algorithm (§6.3.3) |
+| TS 33.210 | V17.2.0 | The signature algorithm (§6.3.3), the TLS profile (§6.2) |
+| TS 33.310 | V17.9.0 | The certificates of NFs (§6.1.3c) |
+| RFC 9310 | | NF types in certificates |
 | RFC 7515, 7518, 7519, 6749 | | JWS, its algorithms, JWT, OAuth2 |
 
 The 3GPP documents cite RFC 7230-7235, 7540 and 7807. RFC 9110-9113 and 9457 replace them.
@@ -65,6 +67,11 @@ Read for phase 2 (access tokens):
 - **TS 33.501:** §13.3.0 to §13.3.1.3, §13.3.8, §13.4.1, §X.2 (parts). **TS 33.210:** §6.3.3
 - **RFC 6749:** §3.2, §3.3, §4.4, §5.1, §5.2. **RFC 7515:** §4.1.1, §4.1.4, §4.1.9, §5.1, §7.1, §10.2. **RFC 7518:** §3.1, §3.4.
   **RFC 7519:** §4.1
+
+Read for phase 3 (TLS):
+
+- **TS 33.501:** §13.1.0, §13.3.1, §13.3.2.1, §13.3.2.2, §13.3.8. **TS 33.210:** §6.2. **TS 33.310:** §6.1.3c.1 to §6.1.3c.4
+- **TS 29.500:** §6.7. **TS 29.510:** §5.4.2.2.1. **RFC 9310:** §3, Appendix B. **RFC 6750:** §3
 
 Not read: the rest of TS 33.501 §13 (SEPP, SCP), and the RFCs in full.
 
@@ -281,6 +288,19 @@ document is named.
 - **Signature:** ES256, which "shall be supported" (TS 33.210 §6.3.3). `kid` is ours, the start of the SHA-256 of the public key.
 - **400** is always an `AccessTokenErr`; 413, 415 and 503 are `ProblemDetails`.
 - **`oauth2Required`** in a discovery is that for the PLMN of the requester, if `perPlmnOauth2ReqList` has it (§6.2.6.2.4 NOTE 11).
+
+## Who an NF is, with TLS
+
+`internal/sbi/tls.go`.
+
+- **What a certificate tells** of NF instance ID and NF type must match the request: "The identities in the end entity
+  certificates shall be used for authentication and policy checks" (TS 33.501 §13.1.0). The text has no cause for a mismatch: 403
+  without one, and `invalid_client` for a token (TS 29.510 §5.4.2.2.1).
+- **What it does not tell:** the ID "should" be there and the type "shall" (TS 33.310 §6.1.3c.3). `sbi.tls.identity` says what is needed.
+  Open5GS makes a new ID at every start (`lib/sbi/context.c:68`, `157f611`), so with it the ID can never be there. That is within the text, not a deviation.
+- **An NF without an ID in its certificate** cannot change, remove or replace an NF of another type.
+- **An SCP** may speak for every NF: hop by hop, the NRF relies on the SCP (TS 33.501 §13.3.1.2). It is known by its NF type.
+- **The certificate of the NRF** is offered to the NFs it notifies, and their server certificate must fit the host of the URI.
 
 ## Choices where the text leaves room
 

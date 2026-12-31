@@ -14,6 +14,7 @@ package subs
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/hex"
 	"log/slog"
 	"maps"
@@ -61,6 +62,9 @@ type Config struct {
 	Find func(id string) (*profile.Profile, bool)
 	Log  *slog.Logger
 
+	// TLS is for notifications to an https URI; nil for the CAs of the system and no
+	// certificate of ours.
+	TLS *tls.Config
 	// Client sends the notifications; nil for one that is right for the SBI.
 	Client *http.Client
 }
@@ -243,12 +247,15 @@ func problem(status int, cause, detail string) error {
 
 // Subscribe creates a subscription (§5.2.2.5.2). It returns the ID and the
 // answer. The error is a *sbi.Problem.
-func (m *Manager) Subscribe(body []byte) (id string, answer []byte, err error) {
+func (m *Manager) Subscribe(body []byte, allow func(id, nfType string) error) (id string, answer []byte, err error) {
 	if len(body) > m.cfg.MaxBytes {
 		return "", nil, problem(http.StatusRequestEntityTooLarge, "", "the subscription is too large")
 	}
 	d, err := profile.ParseSubscription(body, m.cfg.MaxDepth, m.cfg.PLMNs)
 	if err != nil {
+		return "", nil, err
+	}
+	if err := allow(d.Requester.ID, d.Requester.NFType); err != nil {
 		return "", nil, err
 	}
 	switch {
@@ -342,12 +349,15 @@ func notFound() error {
 
 // Extend changes the validity time (§5.2.2.5.6). answer is nil if the NF got
 // what it asked for. The error is a *sbi.Problem.
-func (m *Manager) Extend(id string, patch []byte) (answer []byte, err error) {
+func (m *Manager) Extend(id string, patch []byte, allow func(id, nfType string) error) (answer []byte, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s, ok := m.subs[id]
 	if !ok {
 		return nil, notFound()
+	}
+	if err := allow(s.data.Requester.ID, s.data.Requester.NFType); err != nil {
+		return nil, err
 	}
 	asked, err := profile.ParseValidity(patch)
 	if err != nil {
@@ -366,12 +376,15 @@ func (m *Manager) Extend(id string, patch []byte) (answer []byte, err error) {
 }
 
 // Unsubscribe removes a subscription (§5.2.2.7). The error is a *sbi.Problem.
-func (m *Manager) Unsubscribe(id string) error {
+func (m *Manager) Unsubscribe(id string, allow func(id, nfType string) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s, ok := m.subs[id]
 	if !ok {
 		return notFound()
+	}
+	if err := allow(s.data.Requester.ID, s.data.Requester.NFType); err != nil {
+		return err
 	}
 	m.drop(s)
 	return nil

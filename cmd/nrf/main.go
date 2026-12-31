@@ -3,10 +3,12 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -118,6 +120,25 @@ func run(ctx context.Context, path string, debug bool) error {
 		}
 	}
 
+	var secure *sbi.TLS
+	var client *tls.Config
+	if x := cfg.SBI.TLS; *x.CertFile != "" {
+		if secure, err = sbi.LoadTLS(sbi.TLSFiles{Cert: *x.CertFile, Key: *x.KeyFile, CA: *x.CAFile, ClientCerts: *x.ClientCerts,
+			Need: map[string]sbi.Need{"none": sbi.NeedNothing, "type": sbi.NeedType, "instance": sbi.NeedInstance}[x.Identity]}); err != nil {
+			return fmt.Errorf("sbi.tls: %w", err)
+		}
+		client = secure.Client
+		log.Info("TLS is on", "client_certificates", *x.ClientCerts, "identity", x.Identity, "certificate_expires", secure.Leaf.NotAfter)
+		if root, err := url.Parse(cfg.SBI.APIRoot); err == nil {
+			if err := secure.Leaf.VerifyHostname(root.Hostname()); err != nil {
+				log.Warn("our certificate does not fit sbi.api_root: other NFs will refuse it", "err", err)
+			}
+		}
+		if !*x.ClientCerts {
+			log.Warn("NFs need no certificate (sbi.tls.client_certificates): an NF is only who it claims to be")
+		}
+	}
+
 	started := time.Now()
 	n := cfg.NFManagement
 	limits := profile.Limits{MaxBytes: int(cfg.SBI.MaxBodyBytes), MaxDepth: n.MaxJSONDepth, MaxServices: n.MaxServices, MaxPatchOps: n.MaxPatchOperations}
@@ -140,7 +161,7 @@ func run(ctx context.Context, path string, debug bool) error {
 			i, ok := instances.Get(id)
 			return i.Profile, ok
 		},
-		Log: log})
+		TLS: client, Log: log})
 	if err != nil {
 		return err
 	}
@@ -188,7 +209,7 @@ func run(ctx context.Context, path string, debug bool) error {
 		MaxConnections: cfg.SBI.MaxConnections, MaxStreams: cfg.SBI.MaxStreams,
 		MaxHeaderBytes: cfg.SBI.MaxHeaderBytes, MaxBodyBytes: cfg.SBI.MaxBodyBytes,
 		ReadTimeout: time.Duration(cfg.SBI.ReadTimeout), WriteTimeout: time.Duration(cfg.SBI.WriteTimeout),
-		IdleTimeout: time.Duration(cfg.SBI.IdleTimeout)}, log)
+		IdleTimeout: time.Duration(cfg.SBI.IdleTimeout)}, secure, log)
 	if err != nil {
 		return err
 	}
@@ -201,7 +222,7 @@ func run(ctx context.Context, path string, debug bool) error {
 	}
 	defer stop("sbi", sbiServer.Stop)
 	mgmtServer, err := mgmt.Start(cfg.Management.Listen,
-		mgmt.Handler(mgmt.Source{Version: version, BuildDate: buildDate, StartedAt: started, SBI: sbiServer,
+		mgmt.Handler(mgmt.Source{Version: version, BuildDate: buildDate, StartedAt: started, SBI: sbiServer, TLS: secure,
 			Store: instances, Subs: manager, Discovery: discovery, Tokens: tokens, Events: recent, Logs: records}),
 		mgmt.Limits{ReadTimeout: time.Duration(cfg.Management.ReadTimeout), WriteTimeout: time.Duration(cfg.Management.WriteTimeout),
 			IdleTimeout: time.Duration(cfg.Management.IdleTimeout)}, log)

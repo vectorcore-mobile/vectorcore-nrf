@@ -23,8 +23,9 @@ func newClient(cfg Config) *http.Client {
 		Timeout:       cfg.Timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{
-			Protocols:   &p,
-			DialContext: (&net.Dialer{Timeout: cfg.Timeout}).DialContext,
+			Protocols:       &p,
+			TLSClientConfig: cfg.TLS,
+			DialContext:     (&net.Dialer{Timeout: cfg.Timeout}).DialContext,
 			// TS 29.500 §5.2.6: a client shall be able to test a connection with PING, not
 			// "more often than every 60 s". This one is sent only if nothing else comes.
 			HTTP2:                  &http.HTTP2Config{SendPingTimeout: cfg.PingInterval, PingTimeout: cfg.Timeout},

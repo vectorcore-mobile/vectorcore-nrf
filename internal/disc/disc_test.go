@@ -233,7 +233,7 @@ func TestSuspended(t *testing.T) {
 		time.Sleep(1)
 		synctest.Wait()
 		n.expect(t, "SMF", "")
-		if _, _, err := n.store.Patch(number(1), "", []byte(`[{"op":"replace","path":"/nfStatus","value":"REGISTERED"}]`)); err != nil {
+		if _, _, err := n.store.Patch(number(1), "", []byte(`[{"op":"replace","path":"/nfStatus","value":"REGISTERED"}]`), nil); err != nil {
 			t.Fatal(err)
 		}
 		n.expect(t, "SMF", "1")
@@ -269,5 +269,25 @@ func TestManyLeft(t *testing.T) {
 	}
 	if n.left.amfs[profile.GUAMI{AMFID: fmt.Sprint(maxLeft)}] != profile.BackupRemoval {
 		t.Error("the newest was forgotten")
+	}
+}
+
+// §5.3.2.2.2: "If the NF Service Consumer is not allowed to discover the NF
+// services for the requested NF type [...] 403".
+func TestCertificate(t *testing.T) {
+	n := start(t)
+	n.put(t, 1, "SMF", "")
+	inner := n.Handler
+	n.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		inner.ServeHTTP(w, sbi.WithPeer(r, &sbi.Peer{IDs: []string{number(5)}, Types: []string{"AMF"}}))
+	})
+	const uri = "/nnrf-disc/v1/nf-instances?target-nf-type=SMF&requester-nf-type="
+	for more, status := range map[string]int{"AMF": 200, "PCF": 403, "AMF&requester-nf-instance-id=" + number(5): 200, "AMF&requester-nf-instance-id=" + number(6): 403} {
+		if w := n.get(uri + more); w.Code != status {
+			t.Error(more, w.Code, w.Body)
+		}
+	}
+	if n.Counters.Refused.Load() != 2 {
+		t.Error(n.Counters.Refused.Load())
 	}
 }

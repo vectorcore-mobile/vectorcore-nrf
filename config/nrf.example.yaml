@@ -11,9 +11,9 @@ nf_instance_id: ""         # of this NRF, a UUID version 4; "": made once and ke
 state_file: /var/lib/vectorcore/nrf/nrf.json
 shutdown_timeout: 5s       # how long requests in progress may take to finish at a stop
 
-# The service based interface: where the other NFs reach the NRF. HTTP/2 without TLS,
-# with prior knowledge (no upgrade from HTTP/1.1). Without TLS client certificates an
-# NF is only who it claims to be: keep this address on a trusted network.
+# The service based interface: where the other NFs reach the NRF. HTTP/2 only.
+# Without TLS it starts with HTTP/2 at once (prior knowledge), and an NF is only who it
+# claims to be: keep this address on a trusted network.
 sbi:
   listen: 192.0.2.10:7777  # address and port; IPv6 as "[2001:db8::10]:7777"
   # What the other NFs reach us by: the start of every URI we give out, without a path.
@@ -26,6 +26,20 @@ sbi:
   read_timeout: 10s        # to receive one request
   write_timeout: 10s       # to answer one request
   idle_timeout: 5m         # a connection without requests is closed after this
+  # TLS 1.2 and 1.3, in place of HTTP without TLS; api_root is then https://. All NFs
+  # have to change at the same time. The files are PEM and read at start only.
+  tls:
+    cert_file: ""          # ours, with the intermediate ones; "" (all three) for no TLS
+    key_file: ""           # we do not start if other users can read it
+    ca_file: ""            # who signs the certificates of the NFs, also for notifications
+    # The NFs must have a certificate too. false: they check us, but we do not know who
+    # they are. Our own certificate is offered to the NFs we notify in any case.
+    client_certificates: true
+    # What the certificate of an NF must tell: instance (NF instance ID, urn:uuid:..., and NF
+    # type, RFC 9310), type, or none. What it tells must always match the request; one with
+    # the type SCP may speak for others. Open5GS NFs have a new ID at every start: at most
+    # type. With none, an NF with any certificate of the CA can act as any other. Our choice.
+    identity: instance
 
 # The NFs that register.
 nf_management:

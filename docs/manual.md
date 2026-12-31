@@ -6,9 +6,9 @@ does not do yet is in the [README](../README.md); the clauses of the standards a
 ## 1. Before you start
 
 - Linux, and one address that the other NFs can reach. Go 1.26 or newer to build.
-- **A trusted network.** There is no TLS yet, and access tokens do not replace it. Anyone who can reach
-  `sbi.listen` can register, change or remove an NF, and anyone who can reach `management.listen` can read
-  everything. Let only the core's NFs reach the first, and only the operator the second.
+- **A trusted network, or TLS** (section 6). Without TLS, anyone who can reach `sbi.listen` can register, change or
+  remove an NF; access tokens do not change that. Anyone who can reach `management.listen` can read everything, and there is no TLS
+  for it. Let only the core's NFs reach the first, and only the operator the second.
 - The NRF sends notifications to addresses its subscribers choose. Let the firewall allow only the
   addresses of the NFs.
 - One NRF for a network. There is no state shared between several.
@@ -44,7 +44,7 @@ the config is wrong the NRF does not start, and names every setting that is wron
 
 ## 3. Connect the NFs
 
-They speak HTTP/2 without TLS to `sbi.listen`, from the first byte (prior knowledge). HTTP/1.1 is not
+This is without TLS; section 6 is with it. The NFs speak HTTP/2 to `sbi.listen` from the first byte (prior knowledge). HTTP/1.1 is not
 answered: with `curl`, use `--http2-prior-knowledge`.
 
 **Open5GS:** in the config of each NF, in place of the NRF of Open5GS, which must not run:
@@ -122,8 +122,8 @@ a scope if an NF of the type it asks for (or the one NF it names) has the servic
 `allowedNfTypes` and the other `allowed...` rules, as in a discovery, and `allowedOperationsPerNfType` and
 `allowedOperationsPerNfInstance`. Without these two, only the name of the service is granted.
 
-**What a token does not do.** Without TLS an NF is only who it claims to be, so anyone who can reach the NRF can
-register and then get a token: tokens do not replace a trusted network. A token for a type of NF is good at every NF of that
+**What a token does not do.** Without TLS (section 6) an NF is only who it claims to be, so anyone who can reach the NRF can
+register and then get a token: tokens do not replace TLS or a trusted network. A token for a type of NF is good at every NF of that
 type, also at one that does not allow the consumer, if another one does. It stays good until it ends, also if the NF is removed.
 
 **A new key.** Give the NFs that check tokens both public keys (vectorcore-hss takes several in one file) and restart
@@ -131,7 +131,63 @@ them, then change `key_file` and restart the NRF, and after `access_tokens.valid
 
 After a restart of the NRF an NF gets no token until it has registered again, with its next heartbeat.
 
-## 6. Settings
+## 6. TLS
+
+Off until the three files in `sbi.tls` are set. Then the NRF speaks only TLS (1.2 and 1.3) on `sbi.listen`, so **all NFs have to
+change at the same time**, with `https://` in the address of the NRF.
+
+| | |
+|---|---|
+| `cert_file`, `key_file` | The certificate of the NRF. It must have the host of `sbi.api_root` as a `subjectAltName`; the log warns if it does not. The key: as for the access tokens, section 5, with a `LoadCredential` of its own |
+| `ca_file` | Who signs the certificates of the NFs. Every certificate of these CAs is let in, so use a CA for the core only |
+| `client_certificates` | `true`: an NF without a certificate cannot connect. `false`: the NFs know who we are, but not the other way round |
+
+**Who an NF is.** By TS 33.310 §6.1.3c.3 the certificate of an NF has its NF instance ID (`urn:uuid:...` in `subjectAltName`) and
+its NF types (an extension of RFC 9310). The NRF compares them when an NF registers, changes or removes itself, subscribes,
+changes its subscription, asks for others, or wants an access token. What does not match gets 403, or `invalid_client` for a token, and the
+log says `NF refused`. A certificate may have several IDs and types, for a process that is several NFs. One with the type `SCP` may
+speak for every NF: that is how an SCP works.
+
+`identity` is what a certificate must tell; one without it is refused when the request names it.
+
+| `identity` | An NF can act as |
+|---|---|
+| `instance` | Itself only |
+| `type` | Any NF of its type, if its certificate has no ID |
+| `none` | **Any other NF**, if its certificate has neither |
+
+A certificate for an NF, with OpenSSL:
+
+```sh
+cat > smf.ext <<'EOF'
+keyUsage = critical, digitalSignature
+extendedKeyUsage = clientAuth, serverAuth
+subjectAltName = DNS:smf.example.org, IP:192.0.2.4, URI:urn:uuid:c84792af-f99f-4eca-a17c-ed0c9699e225
+1.3.6.1.5.5.7.1.34 = ASN1:SEQUENCE:types
+[types]
+a = IA5STRING:SMF
+EOF
+openssl req -new -key smf.key -subj "/C=US/O=5gc.mnc001.mcc001.3gppnetwork.org" -out smf.csr
+openssl x509 -req -in smf.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 365 -extfile smf.ext -out smf.crt
+```
+
+**Open5GS** (`157f611`). The certificates it comes with (`make-certs.sh`) have only a name, no `subjectAltName`, ID or type. So:
+- make certificates as above, without the `URI:`, and set `identity: type`. An ID is not possible: an Open5GS NF makes a new one at
+  every start. With its own certificates only `identity: none` works;
+- in the config of the NF, inside its own section (`smf:`), `default: tls: client:` needs `scheme: https`, `cacert`, `client_private_key` and
+  `client_cert`, and `default: tls: server:` its `scheme`, `private_key` and `cert`;
+- with TLS it takes only host names, no IP addresses, for the NRF (`uri: https://nrf.example.org:7777`) and for itself (`address`).
+  `sbi.api_root` must then have the name too;
+- without the host of its notification URI in the `subjectAltName` an NF gets **no notifications**: the NRF refuses the connection
+  (`subscriber not reached`).
+
+**vectorcore-hss** (`36afbe5`) has no client certificate, so it needs `client_certificates: false`. It trusts the CAs of the system. With a
+certificate for its own server it does not register, because it gives no FQDN for a service with `https` (TS 29.510 table 6.1.6.2.3-1 NOTE 8).
+
+**Not done.** Certificates are not checked against a CRL or OCSP: to lock one out, its CA has to go. They are read at the
+start only: restart the NRF for a new one. `nrf_tls_certificate_expires_seconds` tells when ours ends.
+
+## 7. Settings
 
 Every setting is required: there are no hidden defaults. Unknown settings are errors. Changes are read at
 start only. Times are such as `500ms`, `10s`, `5m` or `1h`, more than 0 and at most `24h`. The limits and times
@@ -163,6 +219,11 @@ value in [nrf.example.yaml](../config/nrf.example.yaml).
 | `sbi.read_timeout` | `10s` | To receive one request |
 | `sbi.write_timeout` | `10s` | To answer one request |
 | `sbi.idle_timeout` | `5m` | A connection without requests is closed after this |
+| `sbi.tls.cert_file` | `""` | Our certificate and the intermediate ones, PEM. `""` for all three files: no TLS. See section 6 |
+| `sbi.tls.key_file` | `""` | Its private key. The NRF does not start if other users can read the file |
+| `sbi.tls.ca_file` | `""` | The CAs of the other NFs, also of those we notify |
+| `sbi.tls.client_certificates` | `true` | The NFs must have a certificate |
+| `sbi.tls.identity` | `instance` | What it must tell: `instance`, `type` or `none`. What it tells must always match |
 
 ### `nf_management`: the NFs that register
 
@@ -219,7 +280,7 @@ See section 5.
 | `management.write_timeout` | `10s` | To answer one request |
 | `management.idle_timeout` | `60s` | A connection without requests is closed after this |
 
-## 7. Management API
+## 8. Management API
 
 Read-only, on `management.listen`. The paths start with `/api/v1`, except `/metrics`. Every field is described in
 `/api/v1/openapi.json`.
@@ -231,14 +292,14 @@ Read-only, on `management.listen`. The paths start with `/api/v1`, except `/metr
 | `/instances` | The NFs with status, last contact and time left. `type`, `status`, `offset`, `limit` choose |
 | `/instances/{id}` | One NF with its whole profile |
 | `/subscriptions` | Who wants to be told what, what is waiting (`pending`), the last delivery, and if the Open5GS fallback is in use. `offset`, `limit` |
-| `/discovery/explain` | Why a discovery finds an NF or not, see section 9 |
+| `/discovery/explain` | Why a discovery finds an NF or not, see section 10 |
 | `/token-key` | The public key of the access tokens; 404 if they are off |
 | `/events` | NFs that registered, changed, were suspended, left (`deregistered`) or were removed by the NRF (`removed`) |
 | `/logs` | The last log records |
 
 Events and logs are lost at a restart. If they have to stay, use the journal or `log.file`.
 
-## 8. Prometheus metrics
+## 9. Prometheus metrics
 
 `/metrics` on `management.listen`. Counters start at 0 with the program.
 
@@ -256,12 +317,13 @@ Events and logs are lost at a restart. If they have to stay, use the journal or 
 | `nrf_notifications_pending` | Changes that wait to be sent |
 | `nrf_notifications_total` | Attempts by `result`: `delivered`, `refused` (not tried again as it is), `failed` (tried again) |
 | `nrf_access_tokens_total` | Answers to token requests by `result`: `issued`, `refused` |
+| `nrf_tls_certificate_expires_seconds` | When our certificate ends, in Unix time; 0 without TLS |
 
 Worth an alarm: `nrf_nf_instances{status="SUSPENDED"}` above 0, `nrf_notifications_pending` above 0 for
 minutes, any increase of `nrf_sbi_connections_refused_total`, and `nrf_nf_instances` or `nrf_subscriptions` near
 their limits. A subscriber that has just lost an NF often looks for another, so some `empty` answers are normal.
 
-## 9. When something is wrong
+## 10. When something is wrong
 
 **An NF does not find another.** Ask as it would, and read `reason`:
 
@@ -290,6 +352,9 @@ but the NF does not use it, look at its subscription (`last_delivery`).
 | `NF removed: no heartbeat` | It was suspended for `nf_management.suspended_removal` |
 | `NF did not come back after the restart` | It was there before the restart of the NRF and is not now. Its subscribers are told |
 | `access_tokens.key_file: ...` at the start | The file is not there, others can read it, or it is no P-256 key |
+| `sbi.tls: ...` at the start | A file is not there or does not fit, others can read the key, or our certificate is not valid now |
+| `TLS handshake error` | The NF has no certificate, one of another CA or an old one (`bad certificate`: it does not trust ours); or it speaks without TLS |
+| `NF refused`, `discovery refused` | The certificate is of another NF, or has no ID or type: section 6 |
 | `access token refused` | `why` names what did not fit: `nfInstanceId` (not registered), another attribute of the request that differs from the profile, an `allowed...` rule of the producer, `scope` (nobody has the service), `no such NF`. Warned once, then with `log.level: debug` |
 | `subscriber not reached, trying again` | The NRF cannot reach the URI: firewall, a wrong address in the NF's config, or the NF is dead |
 | `the subscriber refused a notification`, status 400, then `... does not know NF_PROFILE_CHANGED` | Normal with Open5GS: it gets events it knows from now on |
@@ -300,7 +365,7 @@ but the NF does not use it, look at its subscription (`last_delivery`).
 
 For more, set `log.level: debug` and restart: every request is then logged, and `/logs` is full soon.
 
-## 10. Update and backup
+## 11. Update and backup
 
 Replace the binary and restart: `systemctl restart vectorcore-nrf`. Compare your config with the new example first, as a
 new setting is required. Nothing has to be backed up but the config and the key of the access tokens. The state file is only good for the time

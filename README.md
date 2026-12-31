@@ -4,7 +4,7 @@
 
 > [!WARNING]
 > **Under development.** NFs can register, find each other and are told about changes. Tried with an
-> Open5GS core, also with user traffic. Access tokens are built, but there is no TLS. See [Status](#status).
+> Open5GS core, also with user traffic. Access tokens and TLS with client certificates are built. See [Status](#status).
 
 The 5G Core Network Repository Function (NRF) of VectorCore, written in Go. Network functions
 (NFs) register with the NRF, keep their registration alive with heartbeats, find each other
@@ -34,7 +34,8 @@ These are there for Open5GS only. An NF of VectorCore must not depend on them: i
 | NF discovery (`nnrf-disc`) | Built; tried with the AMF and AUSF of Open5GS and the AUSF of vectorcore-hss |
 | Read-only management API, with an explanation of why an NF was or was not discovered; Prometheus metrics | Built |
 | OAuth2 access tokens (`nnrf-oauth2`), off without a key | Built; tried with vectorcore-hss (AUSF and UDM). Open5GS NFs do not use them |
-| TLS with client certificates; more discovery parameters | Planned, phase 3 |
+| TLS with client certificates, off without a certificate | Built; tried with Open5GS (AMF, SMF, NSSF) both ways, and a whole core without client certificates |
+| More discovery parameters | Planned, phase 3 |
 | Read-only status page | Optional, last |
 
 Tried with Open5GS 2.8.0 (`157f611`): AMF, SMF, NSSF and SCP, with vectorcore-hss as UDM, UDR, PCF and
@@ -77,7 +78,7 @@ The [operator manual](docs/manual.md) explains installation, every setting, the 
 and what to do when something is wrong. A systemd unit is in [systemd/](systemd/vectorcore-nrf.service). `make test` runs gofmt, vet and the tests with the race
 detector; `make fuzz` runs the fuzz tests.
 
-The NFs use `sbi.listen` with HTTP/2 without TLS (prior knowledge). The management port has:
+The NFs use `sbi.listen` with HTTP/2, with TLS or without (prior knowledge). The management port has:
 
 | Path | What |
 |---|---|
@@ -104,9 +105,16 @@ curl 'http://127.0.0.1:8080/api/v1/discovery/explain?target-nf-type=SMF&requeste
 
 ## Security
 
-Until TLS with client certificates is built, an NF's identity is only what it claims: anyone who
+Without TLS client certificates (`sbi.tls`, off in the example) an NF's identity is only what it claims: anyone who
 can reach the NRF can register, change or remove an NF, and get an access token as that NF. Tokens let a producer see
-what the NRF allows; without TLS they do not prove who asks, and can be read on the way. The management API has no login,
+what the NRF allows; without TLS they do not prove who asks, and can be read on the way.
+
+With them, an NF can register, change and remove only itself, and get tokens only for itself, as far as its certificate
+tells who it is (`sbi.tls.identity`). Open5GS NFs can only show their type. A certificate with the type SCP may
+act for every NF. There is no check of revoked certificates (CRL, OCSP), and of TLS 1.2 the suite with DHE that
+TS 33.210 §6.2.3 makes mandatory is not there: Go does not have it.
+
+The management API has no login,
 and shows all profiles and subscriptions and the logs.
 Keep both on trusted networks.
 
@@ -116,6 +124,8 @@ any address it can reach. Let the firewall decide where that is.
 
 Who can read the private key of the access tokens can make tokens for everything. The NRF does not start if other
 users can read the file, and never logs or shows the key or a whole token.
+
+The private key for TLS is treated the same.
 
 The state file holds the subscriptions and the profiles of the NFs. Only the user of the NRF can read it.
 

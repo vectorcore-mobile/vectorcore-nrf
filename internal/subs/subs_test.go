@@ -138,7 +138,7 @@ func (n *nrf) put(t testing.TB, id, more string) {
 
 func (n *nrf) patch(t testing.TB, id, ops string) {
 	t.Helper()
-	if _, _, err := n.store.Patch(id, "", []byte("["+ops+"]")); err != nil {
+	if _, _, err := n.store.Patch(id, "", []byte("["+ops+"]"), nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -147,7 +147,7 @@ const smfs = `"reqNfType":"AMF","requesterFeatures":"1","subscrCond":{"nfType":"
 
 func (n *nrf) subscribe(t testing.TB, more string) string {
 	t.Helper()
-	id, _, err := n.Subscribe([]byte(`{"nfStatusNotificationUri":"http://192.0.2.9:7777/notify",` + more + `}`))
+	id, _, err := n.Subscribe([]byte(`{"nfStatusNotificationUri":"http://192.0.2.9:7777/notify",`+more+`}`), anyone)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestNotifications(t *testing.T) {
 
 		n.put(t, number(1), "")
 		n.nf.expect(t, "REGISTERED REGISTERED")
-		if err := n.Unsubscribe(sub); err != nil {
+		if err := n.Unsubscribe(sub, anyone); err != nil {
 			t.Error(err)
 		}
 		if err := n.store.Remove(number(1), ""); err != nil {
@@ -403,7 +403,7 @@ func TestSlowSubscriberHoldsUpNobody(t *testing.T) {
 			}
 			return 204
 		})
-		if _, _, err := n.Subscribe([]byte(`{"nfStatusNotificationUri":"http://192.0.2.9/slow",` + smfs + `}`)); err != nil {
+		if _, _, err := n.Subscribe([]byte(`{"nfStatusNotificationUri":"http://192.0.2.9/slow",`+smfs+`}`), anyone); err != nil {
 			t.Fatal(err)
 		}
 		n.subscribe(t, smfs)
@@ -428,7 +428,7 @@ func TestValidity(t *testing.T) {
 			if asked != "" {
 				more += `,"validityTime":"` + asked + `"`
 			}
-			sub, answer, err := n.Subscribe([]byte(`{"nfStatusNotificationUri":"http://192.0.2.9/",` + more + `}`))
+			sub, answer, err := n.Subscribe([]byte(`{"nfStatusNotificationUri":"http://192.0.2.9/",`+more+`}`), anyone)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -437,23 +437,23 @@ func TestValidity(t *testing.T) {
 			if got.ValidityTime != want || got.SubscriptionID != sub || strings.Contains(sub, "-") || got.NRFSupportedFeatures != "5" {
 				t.Errorf("asked %q: %s", asked, answer)
 			}
-			_ = n.Unsubscribe(sub)
+			_ = n.Unsubscribe(sub, anyone)
 		}
 
 		sub := n.subscribe(t, smfs)
 		time.Sleep(30 * time.Minute)
-		if answer, err := n.Extend(sub, patch(at(time.Hour))); err != nil || answer != nil {
+		if answer, err := n.Extend(sub, patch(at(time.Hour)), anyone); err != nil || answer != nil {
 			t.Errorf("%s, %v", answer, err)
 		}
-		answer, err := n.Extend(sub, patch(at(3*time.Hour)))
+		answer, err := n.Extend(sub, patch(at(3*time.Hour)), anyone)
 		if err != nil || !strings.Contains(string(answer), `"validityTime":"`+at(time.Hour)+`"`) || !strings.Contains(string(answer), "nfStatusNotificationUri") {
 			t.Errorf("%s, %v", answer, err)
 		}
-		_, err = n.Extend(sub, []byte(`[{"op":"replace","path":"/reqNfType","value":"PCF"}]`))
+		_, err = n.Extend(sub, []byte(`[{"op":"replace","path":"/reqNfType","value":"PCF"}]`), anyone)
 		expectProblem(t, err, 403, "MODIFICATION_NOT_ALLOWED")
-		_, err = n.Extend(sub, patch("soon"))
+		_, err = n.Extend(sub, patch("soon"), anyone)
 		expectProblem(t, err, 400, "MANDATORY_IE_INCORRECT")
-		_, err = n.Extend(sub, []byte(`{}`))
+		_, err = n.Extend(sub, []byte(`{}`), anyone)
 		expectProblem(t, err, 400, "INVALID_MSG_FORMAT")
 		time.Sleep(time.Hour - 1)
 		synctest.Wait()
@@ -465,9 +465,9 @@ func TestValidity(t *testing.T) {
 		if n.Count() != 0 {
 			t.Error("not expired")
 		}
-		_, err = n.Extend(sub, patch(at(time.Hour)))
+		_, err = n.Extend(sub, patch(at(time.Hour)), anyone)
 		expectProblem(t, err, 404, "SUBSCRIPTION_NOT_FOUND")
-		expectProblem(t, n.Unsubscribe(sub), 404, "SUBSCRIPTION_NOT_FOUND")
+		expectProblem(t, n.Unsubscribe(sub, anyone), 404, "SUBSCRIPTION_NOT_FOUND")
 	})
 }
 
@@ -477,7 +477,7 @@ func TestSubscribeRefused(t *testing.T) {
 		n := start(t, cfg)
 		defer func() { n.stop() }()
 		try := func(more string) error {
-			_, _, err := n.Subscribe([]byte(`{"nfStatusNotificationUri":"http://192.0.2.9/","reqNfType":"AMF"` + more + `}`))
+			_, _, err := n.Subscribe([]byte(`{"nfStatusNotificationUri":"http://192.0.2.9/","reqNfType":"AMF"`+more+`}`), anyone)
 			return err
 		}
 		expectProblem(t, try(""), 403, "SUBSCRIPTION_NOT_ALLOWED")
@@ -550,7 +550,7 @@ func TestRestart(t *testing.T) {
 		if uri := n.nf.bodies[len(n.nf.bodies)-1]["nfInstanceUri"].(string); !strings.HasSuffix(uri, number(3)) {
 			t.Error(uri)
 		}
-		if err := n.Unsubscribe(sub); err != nil {
+		if err := n.Unsubscribe(sub, anyone); err != nil {
 			t.Error(err)
 		}
 
@@ -722,10 +722,10 @@ func TestConcurrent(t *testing.T) {
 			for j := range 20 {
 				sub := n.subscribe(t, smfs)
 				n.put(t, number(i), fmt.Sprintf(`,"priority":%d`, j))
-				_, _ = n.Extend(sub, []byte(`[{"op":"replace","path":"/validityTime","value":"2999-01-01T00:00:00Z"}]`))
+				_, _ = n.Extend(sub, []byte(`[{"op":"replace","path":"/validityTime","value":"2999-01-01T00:00:00Z"}]`), anyone)
 				_ = n.store.Remove(number(i), "")
 				if j%2 == 0 {
-					_ = n.Unsubscribe(sub)
+					_ = n.Unsubscribe(sub, anyone)
 				}
 			}
 		})
@@ -735,4 +735,38 @@ func TestConcurrent(t *testing.T) {
 	if n.Count() != 80 {
 		t.Error(n.Count())
 	}
+}
+
+func anyone(string, string) error { return nil }
+
+// Who may subscribe as an NF may also change and end the subscription, and nobody
+// else.
+func TestOnlyTheSubscriber(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := start(t, config(t))
+		defer n.stop()
+		other := errors.New("other")
+		var asked []string
+		no := func(id, nfType string) error {
+			asked = append(asked, id+" "+nfType)
+			return other
+		}
+		body := []byte(`{"nfStatusNotificationUri":"http://192.0.2.9/","reqNfInstanceId":"` + number(1) + `",` + smfs + `}`)
+		if _, _, err := n.Subscribe(body, no); err != other || n.Count() != 0 {
+			t.Error(err)
+		}
+		id, _, err := n.Subscribe(body, anyone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := n.Extend(id, []byte(`[{"op":"replace","path":"/validityTime","value":"2999-01-01T00:00:00Z"}]`), no); err != other {
+			t.Error(err)
+		}
+		if err := n.Unsubscribe(id, no); err != other || n.Count() != 1 {
+			t.Error(err)
+		}
+		if want := number(1) + " AMF"; len(asked) != 3 || asked[0] != want || asked[1] != want || asked[2] != want {
+			t.Error(asked)
+		}
+	})
 }

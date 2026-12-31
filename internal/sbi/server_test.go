@@ -12,12 +12,14 @@ import (
 	"time"
 )
 
+var quiet = slog.New(slog.DiscardHandler)
+
 var limits = Limits{MaxConnections: 10, MaxStreams: 10, MaxHeaderBytes: 8192, MaxBodyBytes: 1024,
 	ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 5 * time.Second}
 
 func start(t *testing.T, h http.HandlerFunc, l Limits) *Server {
 	t.Helper()
-	s, err := Start("127.0.0.1:0", "NRF-test", h, l, slog.New(slog.DiscardHandler))
+	s, err := Start("127.0.0.1:0", "NRF-test", h, l, nil, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +335,7 @@ func TestStop(t *testing.T) {
 
 func TestAddressInUse(t *testing.T) {
 	s := start(t, ok, limits)
-	if _, err := Start(s.Addr(), "", http.HandlerFunc(ok), limits, slog.New(slog.DiscardHandler)); err == nil {
+	if _, err := Start(s.Addr(), "", http.HandlerFunc(ok), limits, nil, slog.New(slog.DiscardHandler)); err == nil {
 		t.Error("no error")
 	}
 }
