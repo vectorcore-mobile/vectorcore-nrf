@@ -79,6 +79,10 @@ func TestRefused(t *testing.T) {
 		{"half a second", "validity: 30s", "validity: 1500ms", "discovery.validity"},
 		{"short validity", "validity: 1h", "validity: 59s", "subscriptions.validity"},
 		{"load change", "load_change: 10 ", "load_change: 0 ", "subscriptions.load_change"},
+		{"short tokens", "validity: 15m", "validity: 59s", "access_tokens.validity"},
+		{"tokens for part of a second", "validity: 15m", "validity: 90500ms", "access_tokens.validity"},
+		{"long tokens", "validity: 15m", "validity: 25h", "access_tokens.validity"},
+		{"no key file", `key_file: ""`, "key_file:", "access_tokens.key_file"},
 		{"second document", "\nmanagement:", "\n---\nmanagement:", "one YAML document"},
 	} {
 		text := strings.Replace(ok, tt.old, tt.new, 1)

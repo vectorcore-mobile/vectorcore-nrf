@@ -9,7 +9,7 @@ import (
 
 // Route is one method of one resource. Path is relative to the API, with the
 // variable parts in braces: "/nf-instances/{nfInstanceID}". The handler reads
-// them with Request.PathValue.
+// them with Request.PathValue. "" is the API itself: /oauth2/token has no more.
 type Route struct {
 	Method, Path string
 	Handler      http.HandlerFunc
@@ -40,7 +40,10 @@ func NewRouter(apis ...API) http.Handler {
 	for _, a := range apis {
 		var rs []route
 		for _, r := range a.Routes {
-			parts := strings.Split(strings.TrimPrefix(r.Path, "/"), "/")
+			var parts []string
+			if r.Path != "" {
+				parts = strings.Split(strings.TrimPrefix(r.Path, "/"), "/")
+			}
 			rs = append(rs, route{r.Method, parts, slices.IndexFunc(parts, isVar), r.Handler})
 		}
 		rt.apis[a.Name+"/"+a.Version] = rs

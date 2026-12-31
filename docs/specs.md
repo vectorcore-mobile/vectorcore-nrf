@@ -16,7 +16,8 @@ Clause numbers in the code refer to them.
 | RFC 6901, 6902 | | JSON Pointer, JSON Patch |
 | RFC 9110, 9111, 9113 | | HTTP semantics, caching, HTTP/2 |
 | RFC 9457 | | Problem details |
-| RFC 7515, 7519, 6749 | | JWS, JWT, OAuth2 (phase 2) |
+| TS 33.210 | V17.2.0 | The signature algorithm (§6.3.3) |
+| RFC 7515, 7518, 7519, 6749 | | JWS, its algorithms, JWT, OAuth2 |
 
 The 3GPP documents cite RFC 7230-7235, 7540 and 7807. RFC 9110-9113 and 9457 replace them.
 
@@ -25,7 +26,7 @@ The 3GPP documents cite RFC 7230-7235, 7540 and 7807. RFC 9110-9113 and 9457 rep
 **This is what was read, not what is implemented.** Implemented so far: HTTP/2 only (29.500 §5.2.1),
 the general errors (29.500 §5.2.7.2), and of Nnrf_NFManagement the resources `nf-instances` and
 `nf-instances/{nfInstanceID}`, `subscriptions` and `subscriptions/{subscriptionID}` and the
-notifications; and of Nnrf_NFDiscovery the resource `nf-instances`.
+notifications; of Nnrf_NFDiscovery the resource `nf-instances`; and Nnrf_AccessToken without other NRFs.
 
 - **TS 29.510:** §5.1, §5.2.1, §5.2.2.1 to §5.2.2.5.2, §5.2.2.5.6, §5.2.2.6 to §5.2.2.9, §5.3.1 to
   §5.3.2.2.3; §6.1.1 to §6.1.3.5, §6.1.5, §6.1.6.2.2, .3, .5, .7 to .12, .16, .17, .19, .20, .25,
@@ -58,8 +59,14 @@ Read for step 7 (discovery):
 
 Read for step 8 (management API, which 3GPP does not define): TS 29.510 §6.1.6.3.3, the types of NF.
 
-Not read yet: TS 29.510 §5.4 and §6.3, the rest of TS 33.501 §13 and RFC 7515, 7519 and 6749
-(phase 2); the RFCs in full.
+Read for phase 2 (access tokens):
+
+- **TS 29.510:** §5.4, §6.3, §6.1.6.2.3 NOTE 11, §6.1.6.2.102, §6.2.6.2.4 NOTE 11. **TS 29.500:** §5.2.3.2.11, §6.7.3
+- **TS 33.501:** §13.3.0 to §13.3.1.3, §13.3.8, §13.4.1, §X.2 (parts). **TS 33.210:** §6.3.3
+- **RFC 6749:** §3.2, §3.3, §4.4, §5.1, §5.2. **RFC 7515:** §4.1.1, §4.1.4, §4.1.9, §5.1, §7.1, §10.2. **RFC 7518:** §3.1, §3.4.
+  **RFC 7519:** §4.1
+
+Not read: the rest of TS 33.501 §13 (SEPP, SCP), and the RFCs in full.
 
 ## Rules to build
 
@@ -255,6 +262,25 @@ document is named.
 - **Not allowed:** 200 without the NF, not 403, so that the answer does not tell that it exists.
 - **Features:** Service-Map and Query-SBIProtoc17-Ext1. More parameters are supported than these name.
 - A list in a query can have 100 items. That limit is ours.
+
+## How access tokens are given out
+
+`internal/token`, and `token.go` in `internal/profile`.
+
+- **The consumer** must be registered: a "pre-requisite" (TS 33.501 §13.4.1.1.2). An NF that is not could have a token only if
+  the NRF can authenticate it (§13.4.1.1.1), which needs TLS. What it tells of itself must match its profile, otherwise
+  `invalid_client` (TS 29.510 §5.4.2.2.1).
+- **A scope** is granted if a producer of the type, or the one asked for, has the service, allows the consumer by the
+  `allowed...` rules of a discovery (§6.3.5.2.2 NOTE 3), and the scope is allowed (§6.1.6.2.3 NOTE 11). Of several scopes the
+  allowed ones are granted, and the answer tells them. None: `invalid_scope`, with the same answer if there is no such NF.
+- **The status of an NF** does not count: a token tells who may, not who is there.
+- **A token for an NF type** is good at every producer of the type, also at one that does not allow the consumer if another
+  does. The audience is the type (TS 33.501 §13.4.1.1.2, 1a); only a token for one NF is narrower.
+- **What the request names** of PLMN, SNPN, slices, NSIs and sets is in the claims too, slices and NSIs only as far as a producer has them.
+- **`sourceNfInstanceId`** is for a DCCF; both NFs must be allowed (TS 33.501 §X.2 step 8).
+- **Signature:** ES256, which "shall be supported" (TS 33.210 §6.3.3). `kid` is ours, the start of the SHA-256 of the public key.
+- **400** is always an `AccessTokenErr`; 413, 415 and 503 are `ProblemDetails`.
+- **`oauth2Required`** in a discovery is that for the PLMN of the requester, if `perPlmnOauth2ReqList` has it (§6.2.6.2.4 NOTE 11).
 
 ## Choices where the text leaves room
 

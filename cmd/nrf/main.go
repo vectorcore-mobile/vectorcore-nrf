@@ -23,6 +23,7 @@ import (
 	"vectorcore-nrf/internal/sbi"
 	"vectorcore-nrf/internal/store"
 	"vectorcore-nrf/internal/subs"
+	"vectorcore-nrf/internal/token"
 )
 
 var (
@@ -110,6 +111,13 @@ func run(ctx context.Context, path string, debug bool) error {
 	handlers = append(handlers, logs.Handler(records, options.Level))
 	log := slog.New(slog.NewMultiHandler(handlers...))
 
+	var key *token.Key
+	if path := *cfg.AccessTokens.KeyFile; path != "" {
+		if key, err = token.LoadKey(path); err != nil {
+			return fmt.Errorf("access_tokens.key_file: %w", err)
+		}
+	}
+
 	started := time.Now()
 	n := cfg.NFManagement
 	limits := profile.Limits{MaxBytes: int(cfg.SBI.MaxBodyBytes), MaxDepth: n.MaxJSONDepth, MaxServices: n.MaxServices, MaxPatchOps: n.MaxPatchOperations}
@@ -167,8 +175,15 @@ func run(ctx context.Context, path string, debug bool) error {
 	}()
 
 	bodies := &sbi.Bodies{Max: cfg.SBI.MaxBodyBytes, MaxTotal: cfg.SBI.MaxAllBodies}
-	router := sbi.NewRouter(nfm.API(nfm.Config{Store: instances, Subs: manager, Bodies: bodies, Profile: limits, APIRoot: cfg.SBI.APIRoot, Log: log}),
-		discovery.API())
+	tokens := token.New(token.Config{Key: key, Issuer: manager.InstanceID(), Validity: time.Duration(cfg.AccessTokens.Validity),
+		Get: instances.Get, All: instances.All, Bodies: bodies, Log: log})
+	apis := []sbi.API{nfm.API(nfm.Config{Store: instances, Subs: manager, Bodies: bodies, Profile: limits, APIRoot: cfg.SBI.APIRoot, Log: log}),
+		discovery.API()}
+	if key != nil {
+		apis = append(apis, tokens.API())
+		log.Info("access tokens are on", "key", key.ID, "algorithm", token.Algorithm)
+	}
+	router := sbi.NewRouter(apis...)
 	sbiServer, err := sbi.Start(cfg.SBI.Listen, "NRF-"+manager.InstanceID(), router, sbi.Limits{
 		MaxConnections: cfg.SBI.MaxConnections, MaxStreams: cfg.SBI.MaxStreams,
 		MaxHeaderBytes: cfg.SBI.MaxHeaderBytes, MaxBodyBytes: cfg.SBI.MaxBodyBytes,
@@ -187,7 +202,7 @@ func run(ctx context.Context, path string, debug bool) error {
 	defer stop("sbi", sbiServer.Stop)
 	mgmtServer, err := mgmt.Start(cfg.Management.Listen,
 		mgmt.Handler(mgmt.Source{Version: version, BuildDate: buildDate, StartedAt: started, SBI: sbiServer,
-			Store: instances, Subs: manager, Discovery: discovery, Events: recent, Logs: records}),
+			Store: instances, Subs: manager, Discovery: discovery, Tokens: tokens, Events: recent, Logs: records}),
 		mgmt.Limits{ReadTimeout: time.Duration(cfg.Management.ReadTimeout), WriteTimeout: time.Duration(cfg.Management.WriteTimeout),
 			IdleTimeout: time.Duration(cfg.Management.IdleTimeout)}, log)
 	if err != nil {

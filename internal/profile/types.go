@@ -296,6 +296,9 @@ type Service struct {
 	SNSSAIs                  []SNSSAI
 	PerPLMN                  []PLMNSNSSAIs
 	SetIDs                   []string
+	TypeScopes               map[string][]string // allowedOperationsPerNfType
+	InstanceScopes           map[string][]string // allowedOperationsPerNfInstance, by ID in lower case
+	OAuth2, NoOAuth2         []PLMN              // perPlmnOauth2ReqList
 	doc                      any
 }
 
@@ -342,7 +345,32 @@ func readService(a at, v any) (s Service) {
 	s.SNSSAIs = optional(o, "sNssais", list(readSNSSAI))
 	s.PerPLMN = optional(o, "perPlmnSnssaiList", list(readPLMNSNSSAIs))
 	s.SetIDs = optional(o, "nfServiceSetIdList", list(text))
+	s.TypeScopes = scopes(o, "allowedOperationsPerNfType", func(k string) string { return k })
+	s.InstanceScopes = scopes(o, "allowedOperationsPerNfInstance", strings.ToLower)
+	if l := present(o, "perPlmnOauth2ReqList", anObject); l != nil { // §6.1.6.2.102
+		s.OAuth2 = optional(*l, "oauth2RequiredPlmnIdList", list(readPLMN))
+		s.NoOAuth2 = optional(*l, "oauth2NotRequiredPlmnIdList", list(readPLMN))
+		if overlap(s.OAuth2, s.NoOAuth2) { // NOTE 1
+			l.bad("has a PLMN in both lists")
+		}
+	}
 	return s
+}
+
+func anObject(a at, v any) object { o, _ := readObject(a, v); return o }
+
+// scopes reads a map(array(string)); nil if it is absent.
+func scopes(o object, name string, key func(string) string) map[string][]string {
+	l := optional(o, name, entries(list(text), 0))
+	if l == nil {
+		return nil
+	}
+	m := make(map[string][]string, len(l))
+	for _, e := range l {
+		k := key(e.key)
+		m[k] = append(m[k], e.value...)
+	}
+	return m
 }
 
 func readEndPoint(a at, v any) EndPoint {

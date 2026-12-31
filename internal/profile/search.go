@@ -706,7 +706,14 @@ func (s *Search) View(m *Match) map[string]any {
 	doc := p.view(&s.Requester, m.services, s.ServiceMap, func(doc map[string]any, x *Service) {
 		foreign(doc)
 		slicesOf(doc, x.SNSSAIs, x.PerPLMN)
-		delete(doc, "perPlmnOauth2ReqList") // not in the type of this API
+		// §6.2.6.2.4 NOTE 11: "the NRF shall set the oauth2Required attribute with the
+		// PLMN specific values". The list is not in the type of this API.
+		delete(doc, "perPlmnOauth2ReqList")
+		if overlap(x.OAuth2, s.Requester.PLMNs) {
+			doc["oauth2Required"] = true
+		} else if overlap(x.NoOAuth2, s.Requester.PLMNs) {
+			doc["oauth2Required"] = false
+		}
 	})
 	foreign(doc)
 	slicesOf(doc, p.SNSSAIs, p.PerPLMN)

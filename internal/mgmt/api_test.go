@@ -2,7 +2,12 @@ package mgmt
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"log/slog"
@@ -24,6 +29,7 @@ import (
 	"vectorcore-nrf/internal/sbi"
 	"vectorcore-nrf/internal/store"
 	"vectorcore-nrf/internal/subs"
+	"vectorcore-nrf/internal/token"
 )
 
 func number(n int) string { return fmt.Sprintf("00000000-0000-4000-8000-%012d", n) }
@@ -80,6 +86,7 @@ func newNRF(t testing.TB, status *atomic.Int32) *nrf {
 				n.Events.Add(x)
 			}
 		}})
+	n.Tokens = token.New(token.Config{Get: n.Store.Get, All: n.Store.All, Log: log})
 	n.Handler = Handler(n.Source)
 	return n
 }
@@ -166,7 +173,7 @@ func TestReadOnly(t *testing.T) {
 	n.put(t, 1, `"SMF"`, "")
 	_, body := n.ask("GET", BasePath+"/openapi.json")
 	var api struct{ Paths map[string]map[string]any }
-	if err := json.Unmarshal([]byte(body), &api); err != nil || len(api.Paths) != 8 {
+	if err := json.Unmarshal([]byte(body), &api); err != nil || len(api.Paths) != 9 {
 		t.Fatal(err, len(api.Paths))
 	}
 	for path, methods := range api.Paths {
@@ -354,6 +361,47 @@ func TestManual(t *testing.T) {
 	paths := sorted(regexp.MustCompile(`"/api/v1(/[^"]+)":`).FindAllStringSubmatch(openapi, -1))
 	if got := sorted(regexp.MustCompile("(?m)^\\| `(/[^`]+)`").FindAllStringSubmatch(string(b), -1)); got != paths || paths == "" {
 		t.Errorf("paths:\n%s\nmanual:\n%s", paths, got)
+	}
+}
+
+// The public key is there, and the private one nowhere.
+func TestTokenKey(t *testing.T) {
+	n := newNRF(t, new(atomic.Int32))
+	defer n.stop()
+	if code, _ := n.ask("GET", BasePath+"/token-key"); code != 404 {
+		t.Error("without a key:", code)
+	}
+	private, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "k")
+	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if n.Tokens.Key, err = token.LoadKey(path); err != nil {
+		t.Fatal(err)
+	}
+	n.Tokens.Issued.Add(2)
+	n.Tokens.Refused.Add(1)
+	k := read[TokenKey](t, n, "/token-key")
+	block, rest := pem.Decode([]byte(k.PEM))
+	if block == nil || len(rest) != 0 {
+		t.Fatal(k)
+	}
+	public, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil || !private.PublicKey.Equal(public) || k.Algorithm != "ES256" || k.ID != n.Tokens.Key.ID {
+		t.Error(k, err)
+	}
+	if st := read[Status](t, n, "/status").AccessTokens; st != (TokenStatus{true, 2, 1}) {
+		t.Errorf("%+v", st)
+	}
+	if _, m := n.ask("GET", "/metrics"); !strings.Contains(m, `nrf_access_tokens_total{result="issued"} 2`) || !strings.Contains(m, `{result="refused"} 1`) {
+		t.Error(m)
 	}
 }
 

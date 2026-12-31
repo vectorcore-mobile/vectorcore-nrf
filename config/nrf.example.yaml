@@ -62,6 +62,16 @@ subscriptions:
   retry_max: 30s           # a subscriber that does not answer is tried again after 1s, 2s, 4s up to this
   ping_interval: 60s       # tests a silent connection with a PING; at least 60s (TS 29.500)
 
+# OAuth 2.0 access tokens, for NFs that ask for them. Open5GS NFs do not: a producer that
+# insists on tokens cannot be used by them. Nothing changes for NFs that do not ask.
+access_tokens:
+  # The private key that signs the tokens (P-256, PEM), or "" for no access tokens.
+  # Who can read it can make tokens for everything: we do not start if other users can.
+  #   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out nrf-token.key
+  # The NFs that check tokens need the public key: /api/v1/token-key of the management API.
+  key_file: ""
+  validity: 15m            # of a token, 1m-24h. It cannot be called back before. Our choice
+
 # The management API and Prometheus metrics, for the operator. There is no login: keep
 # it on the local machine or a trusted network.
 management:
