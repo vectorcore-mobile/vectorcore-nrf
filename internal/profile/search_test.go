@@ -395,3 +395,43 @@ func FuzzSearch(f *testing.F) {
 		}
 	})
 }
+
+// §6.2.6.2.4 NOTE 11: the requirement for the PLMN of the requester, from the
+// list that itself is not in the answer (§6.1.6.2.3, §6.1.6.2.102).
+func TestOAuth2Required(t *testing.T) {
+	const a, b, c = `{"mcc":"001","mnc":"01"}`, `{"mcc":"999","mnc":"70"}`, `{"mcc":"999","mnc":"71"}`
+	const nf = `"allowedPlmns":[` + a + `,` + b + `,` + c + `],"plmnList":[` + a + `],"nfServices":[`
+	list := `"perPlmnOauth2ReqList":{"oauth2RequiredPlmnIdList":[` + b + `],"oauth2NotRequiredPlmnIdList":[` + a + `]}`
+	for _, tt := range []struct {
+		service, plmn string
+		want          any // nil: not there
+	}{
+		{list + `,"oauth2Required":true`, a, false},
+		{list + `,"oauth2Required":false`, b, true},
+		{list + `,"oauth2Required":true`, c, true}, // "If the requester PLMN ID is not present [...] oauth2Required"
+		{list, c, nil},
+		{list, "", false}, // without requester-plmn-list it is our PLMN
+		{`"oauth2Required":true`, a, true},
+	} {
+		var q []string
+		if tt.plmn != "" {
+			q = append(q, "requester-plmn-list=["+tt.plmn+"]")
+		}
+		s := search(t, "SMF", q...)
+		p := parsed(t, with(nf+service(tt.service)+"]"))
+		m, why := s.Match(p, Serving)
+		if m == nil {
+			t.Fatal(why)
+		}
+		x := s.View(m)["nfServices"].([]any)[0].(map[string]any)
+		if x["oauth2Required"] != tt.want || x["perPlmnOauth2ReqList"] != nil {
+			t.Errorf("%s from %s: %v", tt.service, tt.plmn, x)
+		}
+	}
+	for _, bad := range []string{`"perPlmnOauth2ReqList":{"oauth2RequiredPlmnIdList":[` + a + `],"oauth2NotRequiredPlmnIdList":[` + a + `]}`,
+		`"perPlmnOauth2ReqList":[]`, `"allowedOperationsPerNfType":{"AMF":[]}`, `"allowedOperationsPerNfInstance":["x"]`} {
+		if _, err := Parse([]byte(with(nf+service(bad)+"]")), limits); err == nil {
+			t.Errorf("%s: accepted", bad)
+		}
+	}
+}
