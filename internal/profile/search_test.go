@@ -2,6 +2,7 @@ package profile
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -368,6 +369,12 @@ func FuzzSearch(f *testing.F) {
 	}
 	f.Add("target-nf-type=UDM&requester-nf-type=AUSF&supi=nai-a%40b&service-names=nudm-sdm&required-features=0")
 	nfs := []*Profile{parsed(f, open5gsSMF), parsed(f, open5gsAMF), parsed(f, hssUDM)}
+	for _, x := range infoSearches {
+		nfs = append(nfs, parsed(f, of(x.nfType, x.info)))
+		for _, query := range append(slices.Clone(x.yes), x.no...) {
+			f.Add(q(append(strings.Split(query, "&"), "target-nf-type="+x.nfType, "requester-nf-type=AMF")...))
+		}
+	}
 	f.Fuzz(func(t *testing.T, query string) {
 		s, err := ParseSearch(query, ours)
 		if err != nil {
@@ -384,7 +391,9 @@ func FuzzSearch(f *testing.F) {
 				if m == nil {
 					continue
 				}
-				s.Prefers(m)
+				for i := range s.Preferences {
+					s.Fits(&s.Preferences[i], p)
+				}
 				if p.Type != s.Target || !p.VisibleTo(&s.Requester) || strings.Contains(text0(t, s.View(m)), `"allowedNf`) {
 					t.Fatal("must not be returned")
 				}

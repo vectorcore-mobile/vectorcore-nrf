@@ -124,7 +124,12 @@ func (s SNSSAI) covers(t SNSSAI) bool {
 func (p *Profile) supports(s SNSSAI) bool {
 	if len(p.SMF) > 0 {
 		return slices.ContainsFunc(p.SMF, func(i SMFInfo) bool {
-			return slices.ContainsFunc(i.Slices, func(x SMFSlice) bool { return x.SNSSAI.Overlaps(s) })
+			return slices.ContainsFunc(i.Slices, func(x Slice) bool { return x.SNSSAI.Overlaps(s) })
+		})
+	}
+	if p.hasSlices() { // and those of the other types: §6.1.6.2.13 NOTE 1, .77, .85, .91, .94
+		return slices.ContainsFunc(p.Infos, func(i Info) bool {
+			return slices.ContainsFunc(i.Slices, func(x Slice) bool { return x.SNSSAI.Overlaps(s) })
 		})
 	}
 	if p.PerPLMN != nil {
@@ -180,4 +185,8 @@ func only(doc map[string]any, name, key string) {
 			doc[name] = map[string]any{k: v}
 		}
 	}
+}
+
+func (p *Profile) hasSlices() bool {
+	return slices.ContainsFunc(p.Infos, func(i Info) bool { return i.Slices != nil })
 }

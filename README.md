@@ -35,7 +35,7 @@ These are there for Open5GS only. An NF of VectorCore must not depend on them: i
 | Read-only management API, with an explanation of why an NF was or was not discovered; Prometheus metrics | Built |
 | OAuth2 access tokens (`nnrf-oauth2`), off without a key | Built; tried with vectorcore-hss (AUSF and UDM). Open5GS NFs do not use them |
 | TLS with client certificates, off without a certificate | Built; tried with Open5GS (AMF, SMF, NSSF) both ways, and a whole core without client certificates |
-| More discovery parameters | Planned, phase 3 |
+| Discovery parameters for a whole 5GC (BSF, UPF, CHF, HSS, NEF, NWDAF, LMF, SCP, SEPP and others) | Built and unit tested only: no such NF was there to try them with |
 | Read-only status page | Optional, last |
 
 Tried with Open5GS 2.8.0 (`157f611`): AMF, SMF, NSSF and SCP, with vectorcore-hss as UDM, UDR, PCF and
@@ -51,9 +51,10 @@ compressed bodies in notifications.
 
 For discovery: `complex-query` (refused with 400), stored searches, `noProfileMatchInfo`, the priorities
 an NRF may set for `preferred-locality`, and 403 for a type of NF a requester may not discover (the
-answer is an empty list). Every parameter that is not in `internal/profile/search.go` is ignored, as the
-standard asks, and logged once as a warning: the answer can then have NFs that do not fit. That is also
-so for a parameter about a type of NF whose data we do not read, such as `dnn` for a UPF, BSF or CHF. A
+answer is an empty list). Of the query parameters, all of Release 17 are supported but five: `complex-query`; `hnrf-uri`,
+`nrf-disc-uri` and `target-nw-resolution`, which need another NRF; and `target-hni`. These, except the first, and unknown ones are
+ignored, as the standard asks, and logged once as a warning: the answer can then have NFs that do not fit. That is also so for a
+parameter with a type of NF it is not for, such as `supi` for an AMF. A
 UDM, UDR, AUSF or PCF that registers with a `groupId` and no ranges is not found by `supi` or `gpsi`: the
 NRF does not know who is in the group.
 

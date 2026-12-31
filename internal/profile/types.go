@@ -178,6 +178,7 @@ type AMFInfo struct {
 	Area            Area
 	BackupFailure   []GUAMI
 	BackupRemoval   []GUAMI
+	More            Info
 }
 
 func readAMFInfo(a at, v any) (i AMFInfo) {
@@ -188,22 +189,18 @@ func readAMFInfo(a at, v any) (i AMFInfo) {
 		i.Area = readArea(o)
 		i.BackupFailure = optional(o, "backupInfoAmfFailure", list(readGUAMI))
 		i.BackupRemoval = optional(o, "backupInfoAmfRemoval", list(readGUAMI))
+		i.More.Flags = readFlags(o, "amfOnboardingCapability", "highLatencyCom")
 	}
 	return i
 }
 
 // SMFInfo is §6.1.6.2.12.
 type SMFInfo struct {
-	Slices      []SMFSlice
+	Slices      []Slice
 	Area        Area
 	AccessTypes []string // none: all
 	Priority    *int
-}
-
-// SMFSlice is an S-NSSAI and its DNNs; "*" is every DNN (§6.1.6.2.29, .30).
-type SMFSlice struct {
-	SNSSAI SNSSAI
-	DNNs   []string
+	More        Info
 }
 
 func readSMFInfo(a at, v any) (i SMFInfo) {
@@ -211,22 +208,16 @@ func readSMFInfo(a at, v any) (i SMFInfo) {
 	if !ok {
 		return i
 	}
-	// The DNN itself is not checked: §6.1.6.2.30 NOTE 1 allows an invalid one.
-	dnn := func(a at, v any) (s string) {
-		if o, ok := readObject(a, v); ok {
-			s = required(o, "dnn", text)
-		}
-		return s
-	}
-	i.Slices = required(o, "sNssaiSmfInfoList", list(func(a at, v any) (s SMFSlice) {
-		if o, ok := readObject(a, v); ok {
-			s = SMFSlice{required(o, "sNssai", readSNSSAI), required(o, "dnnSmfInfoList", list(dnn))}
-		}
-		return s
-	}))
+	i.Slices = required(o, "sNssaiSmfInfoList", list(readSlice("dnnSmfInfoList")))
 	i.Area = readArea(o)
 	i.AccessTypes = optional(o, "accessType", list(text))
 	i.Priority = present(o, "priority", integer(0, 65535))
+	if name := optional(o, "pgwFqdn", fqdn); name != "" {
+		i.More.PGWs = append(i.More.PGWs, name)
+	}
+	i.More.PGWs = append(i.More.PGWs, optional(o, "pgwFqdnList", list(fqdn))...)
+	i.More.PGWAddrs = optional(o, "pgwIpAddrList", list(readIPAddr))
+	i.More.Flags = readFlags(o, "vsmfSupportInd", "ismfSupportInd", "smfOnboardingCapability", "smfUPRPCapability")
 	return i
 }
 
@@ -241,6 +232,7 @@ type UserInfo struct {
 	DNNs              []string
 	DataSets          []string
 	SharedData        bool // has sharedDataIdRanges
+	More              Info
 }
 
 func readUserInfo(a at, v any) (i UserInfo) {
@@ -253,6 +245,15 @@ func readUserInfo(a at, v any) (i UserInfo) {
 		i.DNNs = optional(o, "dnnList", list(text))
 		i.SharedData = o.m["sharedDataIdRanges"] != nil
 		i.DataSets = optional(o, "supportedDataSets", list(text))
+		i.More.SharedData = optional(o, "sharedDataIdRanges", list(readShared))
+		i.More.InternalGroups = optional(o, "internalGroupIdentifiersRanges", list(readRange(groupID)))
+		i.More.SUCI = optional(o, "suciInfos", list(readSUCI))
+		i.More.Flags = readFlags(o, "v2xSupportInd", "proseSupportInd")
+		for name, flags := range map[string][]string{"v2xCapability": v2xFlags, "proseCapability": proseFlags} {
+			if c := present(o, name, anObject); c != nil {
+				i.More.Flags = join(i.More.Flags, readFlags(*c, flags...))
+			}
+		}
 	}
 	return i
 }
@@ -290,6 +291,9 @@ type Service struct {
 	ID, Name, Scheme, Status string
 	FQDN, InterPLMNFQDN      string
 	Versions                 []string // as in the URI: "v1"
+	FullVersions             []string // such as "1.2.0"
+	VendorFeatures           VendorFeatures
+	Subscriptions            []DefaultSubscription
 	EndPoints                []EndPoint
 	Allowed                  Allowed
 	Rating                   Rating
@@ -320,7 +324,7 @@ func readService(a at, v any) (s Service) {
 	s.Versions = required(o, "versions", list(func(a at, v any) (version string) {
 		if o, ok := readObject(a, v); ok {
 			version = required(o, "apiVersionInUri", text)
-			required(o, "apiFullVersion", text)
+			s.FullVersions = append(s.FullVersions, required(o, "apiFullVersion", text))
 			optional(o, "expiry", dateTime)
 		}
 		return version
@@ -335,6 +339,8 @@ func readService(a at, v any) (s Service) {
 	}
 	s.Scheme = required(o, "scheme", text)
 	s.Status = required(o, "nfServiceStatus", text)
+	s.VendorFeatures = optional(o, "supportedVendorSpecificFeatures", readVendorFeatures)
+	s.Subscriptions = readDefaultSubscriptions(o)
 	s.FQDN = optional(o, "fqdn", fqdn)
 	s.InterPLMNFQDN = optional(o, "interPlmnFqdn", fqdn)
 	s.EndPoints = optional(o, "ipEndPoints", list(readEndPoint))
@@ -417,7 +423,11 @@ type fields struct {
 	AMF                 []AMFInfo
 	SMF                 []SMFInfo
 	UDM, UDR, AUSF, PCF []UserInfo
-	Groups              []string // group IDs of an HSS or CHF
+	Infos               []Info // of the other types in infoOf
+
+	CollocatedTypes []string
+	VendorFeatures  VendorFeatures
+	Subscriptions   []DefaultSubscription
 
 	Services []Service
 }
@@ -463,18 +473,17 @@ func readFields(o object) (f fields) {
 	f.UDR = infos(o, "udrInfo", readUserInfo)
 	f.AUSF = infos(o, "ausfInfo", readUserInfo)
 	f.PCF = infos(o, "pcfInfo", readUserInfo)
-	for _, name := range []string{"hssInfo", "chfInfo"} {
-		for _, id := range infos(o, name, func(a at, v any) (id string) {
-			if o, ok := readObject(a, v); ok {
-				id = optional(o, "groupId", text)
-			}
-			return id
-		}) {
-			if id != "" {
-				f.Groups = append(f.Groups, id)
-			}
-		}
+	if name := infoOf[f.Type]; name != "" {
+		f.Infos = infos(o, name, readInfo(f.Type))
 	}
+	f.CollocatedTypes = optional(o, "collocatedNfInstances", list(func(a at, v any) (nfType string) {
+		if o, ok := readObject(a, v); ok {
+			nfType = required(o, "nfType", text)
+		}
+		return nfType
+	}))
+	f.VendorFeatures = optional(o, "supportedVendorSpecificFeatures", readVendorFeatures)
+	f.Subscriptions = readDefaultSubscriptions(o)
 	f.Services = readServices(o)
 
 	// NOTE 1: "At least one of the addressing parameters (fqdn, ipv4address or

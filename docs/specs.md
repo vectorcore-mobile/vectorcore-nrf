@@ -145,6 +145,11 @@ Not read: the rest of TS 33.501 §13 (SEPP, SCP), and the RFCs in full.
 | No `smfInfo` and no `smfInfoList`: any DNN, TAI and access type, and the S-NSSAIs of the profile | §6.1.6.2.2 NOTE 12 |
 | No `taiList` and no `taiRangeList`: any TAI of the network | §6.1.6.2.11, §6.1.6.2.12 |
 | `dnn`: network and operator identifier compared by four rules; `*` in an SMF profile is any DNN | table 6.2.3.2.3.1-1 NOTE 11, §6.1.6.2.30 |
+| The parameters about an `xxxInfo` (`internal/profile/infosearch.go`): one entry of a list has to match them all | table 6.2.3.2.3.1-1, §6.1.6.2.2 |
+| What an absent list means differs: a BSF without ranges has any address, a P-CSCF none that we know; a SEPP reaches any PLMN, an SCP no other | §6.1.6.2.21, .53, .65, .72 |
+| `required-pfcp-features`: also UPFs that do not tell their features | table 6.2.3.2.3.1-1 NOTE 16 |
+| An LMF or GMLC for certain clients only is found only with that `client-type` | §6.1.6.2.46, .47 |
+| Preferred: first or, where the text says so, only those that fit, if there are any. `preferences-precedence` gives the order | table 6.2.3.2.3.1-1, NOTE 5, 8, 15, 19, 20 |
 | `guami`: if its AMF failed or was removed, its backup AMFs are returned | same, NOTE 1, §6.1.6.2.11 |
 | UDM, AUSF, PCF without `groupId` and ranges: any SUPI. No `routingIndicators` (UDM, AUSF): any | §6.1.6.2.7, .8, .20 |
 | `groupId` without ranges: the NRF must find out which SUPIs these are | same, NOTE 1 |
@@ -162,15 +167,21 @@ TS 29.500 §5.2.7.2 says a value that does not fit the schema "should" be refuse
 attribute. We refuse it with 400, the cause of table 5.2.7.2-1 and the place as a JSON Pointer.
 
 - **Checked:** the attributes we use for management and discovery: identity, status, addresses, PLMNs,
-  S-NSSAIs, `allowed...`, priority, capacity, load, times, sets, services, and `amfInfo`, `smfInfo`,
-  `udmInfo`, `udrInfo`, `ausfInfo` and `pcfInfo` with their lists (TS 29.510 §6.1.6.2.2 to .12, .19,
-  .20, .27 to .30, .44).
+  S-NSSAIs, `allowed...`, priority, capacity, load, times, sets, services, default notification
+  subscriptions, vendor features, collocated NFs, and of the `xxxInfo` attributes and their lists what a
+  discovery can ask for: AMF, SMF, UDM, UDR, AUSF, PCF and those in `infoOf` (`internal/profile/info.go`),
+  if the NF has that type (TS 29.510 §6.1.6.2.2 to .15, .19 to .24, .27 to .30, .32, .34, .44 to .53,
+  .57 to .59, .61 to .63, .65, .71, .72, .75 to .82, .84 to .89, .91 to .94, .99, .103 to .106).
 - **Kept without a check:** every other attribute, known or not. A wrong value there reaches the NFs
   that ask for the profile.
 - **Taken although the schema is narrower:** an FQDN without a dot, such as `amf`. A `nfStatus` or
   `nfServiceStatus` we do not know, from a later release: such an NF is not discoverable.
 - **Not checked although the text has a rule:** that the S-NSSAIs of a service are a subset of those
   of the profile, and that there is one NF set per PLMN.
+- **Where the text is silent we chose:** `dnai-list`: one of the DNAIs is enough. `af-ee-data`: all the events, and one of the AFs and
+  applications. No `nsacSaiList` or `upfN6IpAddressList`: any.
+- **Text and OpenAPI file differ:** `nsacf-capability` is an object without `content` in the file, so a client may send its members as
+  parameters (`supportUeSAC=true`). We take both. Strings such as `rat-type` are JSON there, in quotation marks; we take them without too.
 - `null` is not "absent": it is refused in the attributes we check.
 - Two members with the same name in one object: 400. Names are unique (29.500 §6.6.3), and there is "no
   standard error handling for duplicates" (RFC 6902 appendix A.13).
