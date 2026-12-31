@@ -24,6 +24,9 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 StateDirectory=vectorcore/nrf
 StateDirectoryMode=0750
 LogsDirectory=vectorcore/nrf
+# The key of the access tokens, if they are used; then in the config:
+# key_file: /run/credentials/vectorcore-nrf.service/nrf-token.key
+#LoadCredential=nrf-token.key:/opt/vectorcore/etc/nrf-token.key
 Restart=always
 RestartSec=5
 

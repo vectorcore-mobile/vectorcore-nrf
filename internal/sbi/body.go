@@ -25,13 +25,23 @@ var errBusy = errors.New("too many request bodies at the same time")
 // Read returns the body if it has the media type. If not, it has answered with
 // the error and ok is false. The caller calls release when done with the request.
 func (b *Bodies) Read(w http.ResponseWriter, r *http.Request, mediaType string) (body []byte, release func(), ok bool) {
+	body, release, p := b.Load(w, r, mediaType)
+	if p != nil {
+		WriteProblem(w, *p)
+		return nil, nil, false
+	}
+	return body, release, true
+}
+
+// Load is Read for a caller that answers the errors itself. It only sets the
+// headers that go with them.
+func (b *Bodies) Load(w http.ResponseWriter, r *http.Request, mediaType string) (body []byte, release func(), p *Problem) {
 	if t, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || t != mediaType {
 		// TS 29.500 §5.2.7.2, also for Accept-Patch.
 		if r.Method == http.MethodPatch {
 			w.Header().Set("Accept-Patch", mediaType)
 		}
-		WriteProblem(w, Problem{Status: http.StatusUnsupportedMediaType, Detail: "the body must be " + mediaType})
-		return nil, nil, false
+		return nil, nil, &Problem{Status: http.StatusUnsupportedMediaType, Detail: "the body must be " + mediaType}
 	}
 	in := io.Reader(r.Body)
 	switch e := strings.ToLower(strings.Join(r.Header.Values("Content-Encoding"), ",")); e {
@@ -41,8 +51,7 @@ func (b *Bodies) Read(w http.ResponseWriter, r *http.Request, mediaType string) 
 	default:
 		// TS 29.500 §6.9.2.1.
 		w.Header().Set("Accept-Encoding", "gzip")
-		WriteProblem(w, Problem{Status: http.StatusUnsupportedMediaType, Detail: "the content encoding is not supported"})
-		return nil, nil, false
+		return nil, nil, &Problem{Status: http.StatusUnsupportedMediaType, Detail: "the content encoding is not supported"}
 	}
 	count := &countingReader{b: b, r: in}
 	body, err := io.ReadAll(count)
@@ -50,17 +59,17 @@ func (b *Bodies) Read(w http.ResponseWriter, r *http.Request, mediaType string) 
 	var tooLarge *http.MaxBytesError
 	switch {
 	case err == nil:
-		return body, release, true
+		return body, release, nil
 	case errors.As(err, &tooLarge) || errors.Is(err, errTooLarge):
-		WriteProblem(w, Problem{Status: http.StatusRequestEntityTooLarge, Detail: fmt.Sprintf("the limit is %d bytes", b.Max)})
+		p = &Problem{Status: http.StatusRequestEntityTooLarge, Detail: fmt.Sprintf("the limit is %d bytes", b.Max)}
 	case errors.Is(err, errBusy):
 		// TS 29.500 table 5.2.7.2-1.
-		WriteProblem(w, Problem{Status: http.StatusServiceUnavailable, Cause: "NF_CONGESTION", Detail: err.Error()})
+		p = &Problem{Status: http.StatusServiceUnavailable, Cause: "NF_CONGESTION", Detail: err.Error()}
 	default:
-		WriteProblem(w, Problem{Status: http.StatusBadRequest, Cause: "INVALID_MSG_FORMAT", Detail: "the body cannot be read"})
+		p = &Problem{Status: http.StatusBadRequest, Cause: "INVALID_MSG_FORMAT", Detail: "the body cannot be read"}
 	}
 	release()
-	return nil, nil, false
+	return nil, nil, p
 }
 
 var errTooLarge = errors.New("body too large")

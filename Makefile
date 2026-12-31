@@ -23,6 +23,7 @@ fuzz:
 	go test -run xxx -fuzz '^FuzzProfilePatch$$' -fuzztime $(FUZZTIME) ./internal/profile
 	go test -run xxx -fuzz '^FuzzSubscription$$' -fuzztime $(FUZZTIME) ./internal/profile
 	go test -run xxx -fuzz '^FuzzSearch$$' -fuzztime $(FUZZTIME) ./internal/profile
+	go test -run xxx -fuzz '^FuzzToken$$' -fuzztime $(FUZZTIME) ./internal/token
 
 clean:
 	rm -rf bin

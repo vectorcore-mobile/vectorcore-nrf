@@ -19,6 +19,7 @@ import (
 	"vectorcore-nrf/internal/sbi"
 	"vectorcore-nrf/internal/store"
 	"vectorcore-nrf/internal/subs"
+	"vectorcore-nrf/internal/token"
 )
 
 // Source is what the management server shows. Every field is required.
@@ -29,6 +30,7 @@ type Source struct {
 	Store              *store.Store
 	Subs               *subs.Manager
 	Discovery          *disc.Service
+	Tokens             *token.Service
 	Events             *logs.Ring[Event]
 	Logs               *logs.Ring[logs.Entry]
 }
@@ -48,6 +50,7 @@ type Status struct {
 	Instances     InstanceStatus     `json:"instances"`
 	Discoveries   DiscoveryStatus    `json:"discoveries"`
 	Subscriptions SubscriptionStatus `json:"subscriptions"`
+	AccessTokens  TokenStatus        `json:"access_tokens"`
 }
 
 // SBIStatus is the state of the service based interface.
@@ -79,6 +82,20 @@ type SubscriptionStatus struct {
 	Delivered uint64 `json:"delivered" doc:"Notifications the subscriber took."`
 	Refused   uint64 `json:"refused" doc:"Notifications refused, and not tried again as they are."`
 	Failed    uint64 `json:"failed" doc:"Attempts without an answer or with 5xx or 429; they are tried again."`
+}
+
+// TokenStatus counts the access tokens.
+type TokenStatus struct {
+	Enabled bool   `json:"enabled" doc:"There is a key in access_tokens.key_file."`
+	Issued  uint64 `json:"issued"`
+	Refused uint64 `json:"refused" doc:"Requests with an error, or for what the NF may not use."`
+}
+
+// TokenKey is the public key of the access tokens.
+type TokenKey struct {
+	ID        string `json:"id" doc:"The kid in the header of the tokens."`
+	Algorithm string `json:"algorithm"`
+	PEM       string `json:"pem" doc:"The public key, for the NFs that check the tokens."`
 }
 
 // Instance is an NF instance in short.
@@ -244,6 +261,7 @@ func (s Source) status() Status {
 	d, n := &s.Discovery.Counters, &s.Subs.Sent
 	st.Discoveries = DiscoveryStatus{d.Found.Load(), d.Empty.Load(), d.Refused.Load()}
 	st.Subscriptions = SubscriptionStatus{s.Subs.Count(), s.Subs.Pending(), n.Delivered.Load(), n.Refused.Load(), n.Failed.Load()}
+	st.AccessTokens = TokenStatus{s.Tokens.Key != nil, s.Tokens.Issued.Load(), s.Tokens.Refused.Load()}
 	return st
 }
 
@@ -290,6 +308,9 @@ func (s Source) metrics(w io.Writer) {
 	head("nrf_notifications_total", "counter", "Attempts to send a notification.")
 	fmt.Fprintf(w, "nrf_notifications_total{result=\"delivered\"} %d\nnrf_notifications_total{result=\"refused\"} %d\nnrf_notifications_total{result=\"failed\"} %d\n",
 		st.Subscriptions.Delivered, st.Subscriptions.Refused, st.Subscriptions.Failed)
+	head("nrf_access_tokens_total", "counter", "Answers to access token requests.")
+	fmt.Fprintf(w, "nrf_access_tokens_total{result=\"issued\"} %d\nnrf_access_tokens_total{result=\"refused\"} %d\n",
+		st.AccessTokens.Issued, st.AccessTokens.Refused)
 }
 
 // Page selects a part of a list. It is exported, as huma sets no defaults in an
@@ -428,6 +449,14 @@ func (s Source) register(api huma.API) {
 		"Takes the query of a discovery as an NF sends it (GET /nnrf-disc/v1/nf-instances, TS 29.510 table 6.2.3.2.3.1-1), such as "+
 			"target-nf-type=SMF&requester-nf-type=AMF&dnn=internet, and answers it with the same code. Nothing is sent or counted.",
 		func(q *explainQuery) (*Explanation, error) { return s.explain(q.raw) })
+	get(api, "/token-key", "Public key of the access tokens", "For the NFs that check them. 404 if there are no access tokens.",
+		func(*none) (TokenKey, error) {
+			k := s.Tokens.Key
+			if k == nil {
+				return TokenKey{}, huma.Error404NotFound("access_tokens.key_file is not set")
+			}
+			return TokenKey{k.ID, token.Algorithm, k.Public}, nil
+		})
 	get(api, "/events", "What happened to NF instances", "The last management.recent_events, oldest first. Changes of only the load are left out.",
 		func(*none) ([]Event, error) { return s.Events.Recent(), nil })
 	get(api, "/logs", "Recent log records", "The last log.recent, oldest first.", func(*none) ([]LogLine, error) { return s.logLines(), nil })

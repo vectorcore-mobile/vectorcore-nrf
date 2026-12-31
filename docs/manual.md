@@ -6,7 +6,7 @@ does not do yet is in the [README](../README.md); the clauses of the standards a
 ## 1. Before you start
 
 - Linux, and one address that the other NFs can reach. Go 1.26 or newer to build.
-- **A trusted network.** There is no TLS and there are no access tokens yet. Anyone who can reach
+- **A trusted network.** There is no TLS yet, and access tokens do not replace it. Anyone who can reach
   `sbi.listen` can register, change or remove an NF, and anyone who can reach `management.listen` can read
   everything. Let only the core's NFs reach the first, and only the operator the second.
 - The NRF sends notifications to addresses its subscribers choose. Let the firewall allow only the
@@ -88,7 +88,50 @@ subscribe again after a restart of the NRF, so they would not be told of new or 
 
 **For Open5GS** three things differ from the standard: see the [README](../README.md).
 
-## 5. Settings
+## 5. Access tokens
+
+Off until `access_tokens.key_file` is set. NFs that do not ask for tokens notice nothing.
+
+An NF that wants to use a service asks the NRF for a token (`POST /oauth2/token`) and sends it with its
+requests. The producer checks it with the **public** key of the NRF, and decides itself if it insists on one.
+**Open5GS NFs do not ask for tokens** (`157f611`): a producer that insists on them cannot be used by them.
+
+Make the key and give it to the NRF. The unit runs the NRF as a user of its own, which cannot read files of root, so
+systemd hands the key over:
+
+```sh
+umask 077
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out /opt/vectorcore/etc/nrf-token.key
+systemctl edit vectorcore-nrf        # [Service]
+                                     # LoadCredential=nrf-token.key:/opt/vectorcore/etc/nrf-token.key
+```
+
+Set `key_file: /run/credentials/vectorcore-nrf.service/nrf-token.key` and restart. Without systemd, `key_file` is the file itself;
+it must belong to the user of the NRF, with mode 600.
+
+The public key, for the NFs that check tokens:
+
+```sh
+openssl pkey -in /opt/vectorcore/etc/nrf-token.key -pubout -out nrf-token.pub    # or: pem in /api/v1/token-key
+```
+
+In vectorcore-hss that is `nrf_public_key_file`, with `oauth2_enabled: true`.
+
+**Who gets a token.** Only a registered NF, and what it tells of itself must be what is in its profile. It gets
+a scope if an NF of the type it asks for (or the one NF it names) has the service and allows it:
+`allowedNfTypes` and the other `allowed...` rules, as in a discovery, and `allowedOperationsPerNfType` and
+`allowedOperationsPerNfInstance`. Without these two, only the name of the service is granted.
+
+**What a token does not do.** Without TLS an NF is only who it claims to be, so anyone who can reach the NRF can
+register and then get a token: tokens do not replace a trusted network. A token for a type of NF is good at every NF of that
+type, also at one that does not allow the consumer, if another one does. It stays good until it ends, also if the NF is removed.
+
+**A new key.** Give the NFs that check tokens both public keys (vectorcore-hss takes several in one file) and restart
+them, then change `key_file` and restart the NRF, and after `access_tokens.validity` take the old key away.
+
+After a restart of the NRF an NF gets no token until it has registered again, with its next heartbeat.
+
+## 6. Settings
 
 Every setting is required: there are no hidden defaults. Unknown settings are errors. Changes are read at
 start only. Times are such as `500ms`, `10s`, `5m` or `1h`, more than 0 and at most `24h`. The limits and times
@@ -157,6 +200,15 @@ value in [nrf.example.yaml](../config/nrf.example.yaml).
 | `subscriptions.retry_max` | `30s` | A subscriber that does not answer is tried again after 1 s, 2 s, 4 s and so on up to this; at least `1s` |
 | `subscriptions.ping_interval` | `60s` | Tests a silent connection with a PING; at least 60 s (TS 29.500 §5.2.6) |
 
+### `access_tokens`: OAuth 2.0
+
+See section 5.
+
+| Setting | Example | Meaning |
+|---|---|---|
+| `access_tokens.key_file` | `""` | The private key that signs the tokens (P-256, PEM), or `""` for no access tokens. The NRF does not start if other users can read the file |
+| `access_tokens.validity` | `15m` | Of a token, `1m` to `24h` in whole seconds. A token cannot be called back before that |
+
 ### `management`: the server for the operator
 
 | Setting | Example | Meaning |
@@ -167,7 +219,7 @@ value in [nrf.example.yaml](../config/nrf.example.yaml).
 | `management.write_timeout` | `10s` | To answer one request |
 | `management.idle_timeout` | `60s` | A connection without requests is closed after this |
 
-## 6. Management API
+## 7. Management API
 
 Read-only, on `management.listen`. The paths start with `/api/v1`, except `/metrics`. Every field is described in
 `/api/v1/openapi.json`.
@@ -175,17 +227,18 @@ Read-only, on `management.listen`. The paths start with `/api/v1`, except `/metr
 | Path | What |
 |---|---|
 | `/health` | 200 while the program runs |
-| `/status` | Version, start time, and counters of requests, NFs, discoveries and notifications |
+| `/status` | Version, start time, and counters of requests, NFs, discoveries, notifications and access tokens |
 | `/instances` | The NFs with status, last contact and time left. `type`, `status`, `offset`, `limit` choose |
 | `/instances/{id}` | One NF with its whole profile |
 | `/subscriptions` | Who wants to be told what, what is waiting (`pending`), the last delivery, and if the Open5GS fallback is in use. `offset`, `limit` |
-| `/discovery/explain` | Why a discovery finds an NF or not, see section 8 |
+| `/discovery/explain` | Why a discovery finds an NF or not, see section 9 |
+| `/token-key` | The public key of the access tokens; 404 if they are off |
 | `/events` | NFs that registered, changed, were suspended, left (`deregistered`) or were removed by the NRF (`removed`) |
 | `/logs` | The last log records |
 
 Events and logs are lost at a restart. If they have to stay, use the journal or `log.file`.
 
-## 7. Prometheus metrics
+## 8. Prometheus metrics
 
 `/metrics` on `management.listen`. Counters start at 0 with the program.
 
@@ -202,12 +255,13 @@ Events and logs are lost at a restart. If they have to stay, use the journal or 
 | `nrf_subscriptions` | Subscriptions, limited by `subscriptions.max` |
 | `nrf_notifications_pending` | Changes that wait to be sent |
 | `nrf_notifications_total` | Attempts by `result`: `delivered`, `refused` (not tried again as it is), `failed` (tried again) |
+| `nrf_access_tokens_total` | Answers to token requests by `result`: `issued`, `refused` |
 
 Worth an alarm: `nrf_nf_instances{status="SUSPENDED"}` above 0, `nrf_notifications_pending` above 0 for
 minutes, any increase of `nrf_sbi_connections_refused_total`, and `nrf_nf_instances` or `nrf_subscriptions` near
 their limits. A subscriber that has just lost an NF often looks for another, so some `empty` answers are normal.
 
-## 8. When something is wrong
+## 9. When something is wrong
 
 **An NF does not find another.** Ask as it would, and read `reason`:
 
@@ -235,6 +289,8 @@ but the NF does not use it, look at its subscription (`last_delivery`).
 | `NF status changed` ... `SUSPENDED` | No heartbeat in time: the NF or the network between. If it comes back again and again, raise `nf_management.heartbeat_margin` |
 | `NF removed: no heartbeat` | It was suspended for `nf_management.suspended_removal` |
 | `NF did not come back after the restart` | It was there before the restart of the NRF and is not now. Its subscribers are told |
+| `access_tokens.key_file: ...` at the start | The file is not there, others can read it, or it is no P-256 key |
+| `access token refused` | `why` names what did not fit: `nfInstanceId` (not registered), another attribute of the request that differs from the profile, an `allowed...` rule of the producer, `scope` (nobody has the service), `no such NF`. Warned once, then with `log.level: debug` |
 | `subscriber not reached, trying again` | The NRF cannot reach the URI: firewall, a wrong address in the NF's config, or the NF is dead |
 | `the subscriber refused a notification`, status 400, then `... does not know NF_PROFILE_CHANGED` | Normal with Open5GS: it gets events it knows from now on |
 | `a discovery parameter is not supported and ignored` | See `ignored_parameters` above. Logged once for each parameter |
@@ -244,8 +300,8 @@ but the NF does not use it, look at its subscription (`last_delivery`).
 
 For more, set `log.level: debug` and restart: every request is then logged, and `/logs` is full soon.
 
-## 9. Update and backup
+## 10. Update and backup
 
 Replace the binary and restart: `systemctl restart vectorcore-nrf`. Compare your config with the new example first, as a
-new setting is required. Nothing has to be backed up but the config. The state file is only good for the time
+new setting is required. Nothing has to be backed up but the config and the key of the access tokens. The state file is only good for the time
 right after a restart; it holds all NF profiles and addresses, so treat a copy as confidential.

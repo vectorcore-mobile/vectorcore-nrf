@@ -4,7 +4,7 @@
 
 > [!WARNING]
 > **Under development.** NFs can register, find each other and are told about changes. Tried with an
-> Open5GS core, also with user traffic, but there are no access tokens and no TLS. See [Status](#status).
+> Open5GS core, also with user traffic. Access tokens are built, but there is no TLS. See [Status](#status).
 
 The 5G Core Network Repository Function (NRF) of VectorCore, written in Go. Network functions
 (NFs) register with the NRF, keep their registration alive with heartbeats, find each other
@@ -33,7 +33,7 @@ These are there for Open5GS only. An NF of VectorCore must not depend on them: i
 | Subscriptions and notifications, kept over a restart | Built; tried with Open5GS (vectorcore-hss does not subscribe) |
 | NF discovery (`nnrf-disc`) | Built; tried with the AMF and AUSF of Open5GS and the AUSF of vectorcore-hss |
 | Read-only management API, with an explanation of why an NF was or was not discovered; Prometheus metrics | Built |
-| OAuth2 access tokens (`nnrf-oauth2`) | Planned, phase 2 |
+| OAuth2 access tokens (`nnrf-oauth2`), off without a key | Built; tried with vectorcore-hss (AUSF and UDM). Open5GS NFs do not use them |
 | TLS with client certificates; more discovery parameters | Planned, phase 3 |
 | Read-only status page | Optional, last |
 
@@ -55,6 +55,10 @@ standard asks, and logged once as a warning: the answer can then have NFs that d
 so for a parameter about a type of NF whose data we do not read, such as `dnn` for a UPF, BSF or CHF. A
 UDM, UDR, AUSF or PCF that registers with a `groupId` and no ranges is not found by `supi` or `gpsi`: the
 NRF does not know who is in the group.
+
+For access tokens: the NRF gives them out, but does not ask for or check them on its own services (`nnrf-nfm`,
+`nnrf-disc`), and gives none for these. The client credentials assertion (`3gpp-Sbi-Client-Credentials`) is not checked. The
+only signature is ES256. A request for another PLMN with `hnrfAccessTokenUri` is refused.
 
 Not planned for now: other PLMNs (roaming, hNRF), NRF hierarchy and forwarding, shared data,
 stored searches, SCP domain routing, bootstrapping, and state shared between several NRFs.
@@ -83,6 +87,7 @@ The NFs use `sbi.listen` with HTTP/2 without TLS (prior knowledge). The manageme
 | `/api/v1/instances/{id}` | One NF with its whole profile |
 | `/api/v1/subscriptions` | Who wants to be told what, what is waiting, the last delivery, and if the Open5GS fallback is in use; `offset`, `limit` |
 | `/api/v1/discovery/explain` | Takes the query of a discovery and tells for each NF why it is in the answer or not |
+| `/api/v1/token-key` | The public key of the access tokens |
 | `/api/v1/events` | What happened to NFs lately |
 | `/api/v1/logs` | The last log records |
 | `/api/v1/openapi.json` | Description of the management API |
@@ -100,13 +105,17 @@ curl 'http://127.0.0.1:8080/api/v1/discovery/explain?target-nf-type=SMF&requeste
 ## Security
 
 Until TLS with client certificates is built, an NF's identity is only what it claims: anyone who
-can reach the NRF can register, change or remove an NF. The management API has no login,
+can reach the NRF can register, change or remove an NF, and get an access token as that NF. Tokens let a producer see
+what the NRF allows; without TLS they do not prove who asks, and can be read on the way. The management API has no login,
 and shows all profiles and subscriptions and the logs.
 Keep both on trusted networks.
 
 An NF that subscribes chooses the address the NRF sends to. The NRF takes only `http` and `https`
 URIs, follows no redirects and does not pass on what comes back, but it can be made to send a POST to
 any address it can reach. Let the firewall decide where that is.
+
+Who can read the private key of the access tokens can make tokens for everything. The NRF does not start if other
+users can read the file, and never logs or shows the key or a whole token.
 
 The state file holds the subscriptions and the profiles of the NFs. Only the user of the NRF can read it.
 

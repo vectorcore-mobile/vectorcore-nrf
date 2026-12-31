@@ -40,6 +40,7 @@ type Config struct {
 	NFManagement    NFManagement  `yaml:"nf_management"`
 	Discovery       Discovery     `yaml:"discovery"`
 	Subscriptions   Subscriptions `yaml:"subscriptions"`
+	AccessTokens    AccessTokens  `yaml:"access_tokens"`
 	Management      Management    `yaml:"management"`
 }
 
@@ -95,6 +96,12 @@ type Subscriptions struct {
 	NotifyTimeout Duration `yaml:"notify_timeout"`
 	RetryMax      Duration `yaml:"retry_max"`
 	PingInterval  Duration `yaml:"ping_interval"`
+}
+
+// AccessTokens is the "access_tokens" section.
+type AccessTokens struct {
+	KeyFile  *string  `yaml:"key_file"` // "" for no tokens
+	Validity Duration `yaml:"validity"`
 }
 
 // PLMN is one PLMN of the network.
@@ -273,6 +280,14 @@ func (c *Config) validate() error {
 	}
 	if s.PingInterval < Duration(time.Minute) { // TS 29.500 §5.2.6
 		add("subscriptions.ping_interval must be at least 60s")
+	}
+
+	if c.AccessTokens.KeyFile == nil {
+		add(`access_tokens.key_file must be a path, or "" for no access tokens`)
+	}
+	timeout("access_tokens.validity", c.AccessTokens.Validity)
+	if v := c.AccessTokens.Validity; v > 0 && v < Duration(time.Minute) || v%Duration(time.Second) != 0 {
+		add("access_tokens.validity must be at least 1m, in whole seconds")
 	}
 
 	listen("management.listen", c.Management.Listen)
